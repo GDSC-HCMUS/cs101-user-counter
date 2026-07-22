@@ -179,6 +179,109 @@ func TestFlagAnalyticsCountsUsers(t *testing.T) {
 	}
 }
 
+// Simulating traffic then reading the experiment summary should report both
+// arms with exposure counts -- the platform's tracking, no verdict.
+func TestSimulateAndExperimentSummary(t *testing.T) {
+	srv := newTestServer(t)
+	key := db.DefaultFlagKey
+
+	body, _ := json.Marshal(map[string]int{"users": 400})
+	res, err := http.Post(srv.URL+"/api/flags/"+key+"/simulate", "application/json",
+		bytes.NewReader(body))
+	if err != nil {
+		t.Fatalf("simulate request: %v", err)
+	}
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("simulate: want 200, got %d", res.StatusCode)
+	}
+
+	var sum struct {
+		New         struct{ Exposed int `json:"exposed"` } `json:"new"`
+		Old         struct{ Exposed int `json:"exposed"` } `json:"old"`
+		TotalEvents int                                     `json:"totalEvents"`
+	}
+	get, err := http.Get(srv.URL + "/api/flags/" + key + "/experiment")
+	if err != nil {
+		t.Fatalf("experiment request: %v", err)
+	}
+	decode(t, get, &sum)
+
+	if sum.TotalEvents != 400 {
+		t.Errorf("total events = %d, want 400", sum.TotalEvents)
+	}
+	if sum.New.Exposed == 0 || sum.Old.Exposed == 0 {
+		t.Errorf("both arms should have exposures, got new=%d old=%d", sum.New.Exposed, sum.Old.Exposed)
+	}
+}
+
+// Targeting: an allowlisted user is served "new" even at 0% rollout.
+func TestTargetingAllowlistOverridesRollout(t *testing.T) {
+	srv := newTestServer(t)
+	key := db.DefaultFlagKey
+
+	// 0% rollout, but "carol" is on the allowlist.
+	body, _ := json.Marshal(map[string]any{
+		"enabled": true, "rolloutPercentage": 0, "allowlist": []string{"carol"},
+	})
+	req, _ := http.NewRequest(http.MethodPut, srv.URL+"/api/flags/"+key, bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	if _, err := http.DefaultClient.Do(req); err != nil {
+		t.Fatalf("update request: %v", err)
+	}
+
+	if eval := evaluate(t, srv, key, "carol"); eval.Variant != "new" {
+		t.Errorf("allowlisted carol at 0%% should be new, got %q", eval.Variant)
+	}
+	if eval := evaluate(t, srv, key, "bob"); eval.Variant != "old" {
+		t.Errorf("non-targeted bob at 0%% should be old, got %q", eval.Variant)
+	}
+}
+
+// Audit log: a change is recorded, and restoring a past version re-applies it.
+func TestHistoryAndRestore(t *testing.T) {
+	srv := newTestServer(t)
+	key := db.DefaultFlagKey
+
+	// Seeded flag starts at 30%. Change it to 90%.
+	setFlag(t, srv, key, true, 90)
+
+	// History should now contain that change (newest first).
+	var history []struct {
+		ID       int64 `json:"id"`
+		Snapshot struct {
+			RolloutPercentage int `json:"rolloutPercentage"`
+		} `json:"snapshot"`
+	}
+	get, err := http.Get(srv.URL + "/api/flags/" + key + "/history")
+	if err != nil {
+		t.Fatalf("history request: %v", err)
+	}
+	decode(t, get, &history)
+	if len(history) == 0 {
+		t.Fatalf("expected at least one history entry")
+	}
+	if history[0].Snapshot.RolloutPercentage != 90 {
+		t.Fatalf("newest snapshot should be 90%%, got %d", history[0].Snapshot.RolloutPercentage)
+	}
+
+	// Restore that 90% snapshot after moving to something else.
+	setFlag(t, srv, key, true, 10)
+	restoreID := history[0].ID
+	body, _ := json.Marshal(map[string]int64{"version": restoreID})
+	res, err := http.Post(srv.URL+"/api/flags/"+key+"/restore", "application/json",
+		bytes.NewReader(body))
+	if err != nil {
+		t.Fatalf("restore request: %v", err)
+	}
+	var restored struct {
+		RolloutPercentage int `json:"rolloutPercentage"`
+	}
+	decode(t, res, &restored)
+	if restored.RolloutPercentage != 90 {
+		t.Errorf("after restore, rollout = %d%%, want 90%%", restored.RolloutPercentage)
+	}
+}
+
 // --- test helpers ---
 
 func decode(t *testing.T, res *http.Response, v any) {

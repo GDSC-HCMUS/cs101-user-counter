@@ -41,6 +41,15 @@ func NewServer(db *sql.DB, webDir string) *Server {
 	mux.HandleFunc("GET /api/flags/{key}/evaluate", s.handleEvaluateFlag)
 	mux.HandleFunc("GET /api/flags/{key}/analytics", s.handleFlagAnalytics)
 
+	// --- Experiment tracking (platform records assignments + events) ---
+	mux.HandleFunc("GET /api/flags/{key}/experiment", s.handleExperimentSummary)
+	mux.HandleFunc("POST /api/flags/{key}/simulate", s.handleSimulate)
+	mux.HandleFunc("GET /api/flags/{key}/events.csv", s.handleExportEvents)
+
+	// --- Audit log / change history ---
+	mux.HandleFunc("GET /api/flags/{key}/history", s.handleHistory)
+	mux.HandleFunc("POST /api/flags/{key}/restore", s.handleRestore)
+
 	// --- Static frontend (counter app + dashboard) ---
 	if webDir != "" {
 		mux.Handle("/", http.FileServer(http.Dir(webDir)))

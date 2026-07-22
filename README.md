@@ -79,6 +79,17 @@ That single rule gives us everything the demo needs:
 - **Ramp 30% → 60%** → only *adds* users; nobody who had it loses it (**sticky**).
 - **Kill switch** (`enabled = false`) → everyone instantly back to old.
 
+On top of that, the dashboard is a small **experimentation platform** — the
+engineering that makes shipping safe (not the data-science side):
+
+- **Targeting rules** — allowlist ("always on") / blocklist ("always off") for
+  specific users, evaluated *before* the % rollout (like LaunchDarkly/Unleash).
+- **Change history + one-click restore** — every config change is audited and
+  reversible (the safety net behind shipping fast).
+- **Experiment tracking + CSV export** — the platform records exposures and
+  conversions and hands the raw data to analysts; it does **not** compute the
+  statistical winner (that's their job).
+
 Step-by-step runbook: **[docs/section-5-demo-script.md](docs/section-5-demo-script.md)**
 
 ---
@@ -92,9 +103,11 @@ cmd/
 internal/
   counter/       counter.go     – Counter type + SQLite store (CRUD)
   flags/         bucket.go      – deterministic hashing → bucket 0..99
-                 flags.go       – Evaluate(): the PURE flag logic (unit-tested)
+                 flags.go       – Evaluate(): PURE flag logic + targeting (unit-tested)
                  store.go       – flag config + evaluation logging + analytics
-                 flags_test.go  – ★ UNIT TESTS
+                 audit.go       – change history / restore + targeting helpers
+                 experiment.go  – exposure/conversion tracking + CSV export
+                 flags_test.go, experiment_test.go  – ★ UNIT TESTS
   db/            db.go          – open/migrate/seed SQLite
   api/           server.go      – routes + middleware
                  counters_handler.go, flags_handler.go
@@ -118,7 +131,12 @@ docs/            section-4-testing-and-feature-flags.md
 | `GET /api/counters/{id}` | read one counter |
 | `POST /api/counters/{id}/increment` | +1 |
 | `DELETE /api/counters/{id}` | delete |
-| `GET /api/flags/{key}` | read flag config |
-| `PUT /api/flags/{key}` | update `{enabled, rolloutPercentage}` |
+| `GET /api/flags/{key}` | read flag config (incl. targeting lists) |
+| `PUT /api/flags/{key}` | update `{enabled, rolloutPercentage, allowlist, blocklist, actor}` |
 | `GET /api/flags/{key}/evaluate?userId=…` | which variant a user gets (logged) |
 | `GET /api/flags/{key}/analytics` | aggregated new/old split + recent evals |
+| `GET /api/flags/{key}/experiment` | per-variant exposure/conversion counts (no verdict) |
+| `POST /api/flags/{key}/simulate` | record a fresh batch of events (`{"users":400}`) |
+| `GET /api/flags/{key}/events.csv` | export raw events for the analytics team |
+| `GET /api/flags/{key}/history` | audit log of config changes |
+| `POST /api/flags/{key}/restore` | re-apply a past config (`{"version": id}`) |

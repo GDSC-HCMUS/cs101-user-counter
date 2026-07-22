@@ -17,17 +17,18 @@ type Store struct {
 // NewStore wraps an open database handle.
 func NewStore(db *sql.DB) *Store { return &Store{db: db} }
 
-// Get loads a single flag's configuration.
+// Get loads a single flag's configuration, including its targeting lists.
 func (s *Store) Get(key string) (Flag, error) {
 	var (
-		f          Flag
-		enabledInt int
-		updated    string
+		f                  Flag
+		enabledInt         int
+		updated            string
+		allowCSV, blockCSV string
 	)
 	err := s.db.QueryRow(
-		`SELECT key, description, enabled, rollout_percentage, updated_at
+		`SELECT key, description, enabled, rollout_percentage, allowlist, blocklist, updated_at
 		   FROM feature_flags WHERE key = ?`, key,
-	).Scan(&f.Key, &f.Description, &enabledInt, &f.RolloutPercentage, &updated)
+	).Scan(&f.Key, &f.Description, &enabledInt, &f.RolloutPercentage, &allowCSV, &blockCSV, &updated)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Flag{}, ErrNotFound
 	}
@@ -35,32 +36,47 @@ func (s *Store) Get(key string) (Flag, error) {
 		return Flag{}, err
 	}
 	f.Enabled = enabledInt != 0
+	f.Allowlist = parseList(allowCSV)
+	f.Blocklist = parseList(blockCSV)
 	f.UpdatedAt, _ = time.Parse(time.RFC3339, updated)
 	return f, nil
 }
 
-// Update changes a flag's on/off state and rollout percentage. The percentage
-// is clamped to the valid 0..100 range.
-func (s *Store) Update(key string, enabled bool, pct int) (Flag, error) {
+// Update applies a new configuration to a flag and records the change in the
+// audit log. The percentage is clamped to 0..100. actor is a label for who made
+// the change (there's no auth in this demo, so the dashboard just sends "admin").
+func (s *Store) Update(key string, cfg FlagConfig, actor string) (Flag, error) {
+	old, err := s.Get(key) // also gives us "not found" and the before-state for the diff
+	if err != nil {
+		return Flag{}, err
+	}
+
+	pct := cfg.RolloutPercentage
 	if pct < 0 {
 		pct = 0
 	}
 	if pct > 100 {
 		pct = 100
 	}
-	res, err := s.db.Exec(
+
+	if _, err := s.db.Exec(
 		`UPDATE feature_flags
-		    SET enabled = ?, rollout_percentage = ?, updated_at = ?
+		    SET enabled = ?, rollout_percentage = ?, allowlist = ?, blocklist = ?, updated_at = ?
 		  WHERE key = ?`,
-		boolToInt(enabled), pct, time.Now().UTC().Format(time.RFC3339), key,
-	)
+		boolToInt(cfg.Enabled), pct, joinList(cfg.Allowlist), joinList(cfg.Blocklist),
+		time.Now().UTC().Format(time.RFC3339), key,
+	); err != nil {
+		return Flag{}, err
+	}
+
+	updated, err := s.Get(key)
 	if err != nil {
 		return Flag{}, err
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return Flag{}, ErrNotFound
+	if summary := diffFlags(old, updated); summary != "" {
+		_ = s.logChange(key, actor, summary, updated) // best-effort audit entry
 	}
-	return s.Get(key)
+	return updated, nil
 }
 
 // LogEvaluation records that a user was shown a particular variant. The

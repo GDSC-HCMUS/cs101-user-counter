@@ -235,6 +235,48 @@ to mention: simplicity vs. permanence.
 
 ---
 
+## 5b. The experimentation platform (the engineering behind safe shipping)
+
+A single on/off toggle is the *idea* of a feature flag. A real **experimentation
+platform** is the *engineering* around it that lets a team ship fast without
+breaking things. Our dashboard is a miniature one. Its jobs — the platform side,
+not the data-science side — are:
+
+**1. Consistent assignment (the "SDK").** The same deterministic bucketing runs
+on the server (`flags.Evaluate`) *and* in the browser (`web/bucket.js`), so a
+user's variant is stable everywhere and never flickers. That agreement is what an
+SDK buys you.
+
+**2. Targeting rules — decide *who*, not just *how many*.** Beyond the percentage,
+the platform can force specific users on or off. Evaluation runs in a fixed
+order, exactly like LaunchDarkly / Unleash:
+
+```
+1. kill switch   -> disabled? everyone gets old
+2. blocklist     -> this user is forced OFF   (even at 100%)
+3. allowlist     -> this user is forced ON    (even at 0%)
+4. % rollout     -> bucket < rolloutPercentage
+```
+
+That ordering is **pure logic**, so it's the section's headline **unit test**
+(`internal/flags/flags_test.go` → `TestEvaluate_Targeting`): allowlisted user on
+at 0%, blocklisted user off at 100%, kill switch beats both.
+
+**3. Exposure & event tracking.** The platform records *who was shown which
+variant* and *who converted*, then **exports the raw data** (CSV) to the
+analytics team. Deciding whether new truly beat old — the statistics — is *their*
+job, not the platform's. The platform's promise is clean, trustworthy data.
+
+**4. Audit log + instant rollback.** Every config change is recorded (who, when,
+what: `rollout 30%→60%`), and any past state can be **restored in one click**.
+Combined with the kill switch, this is the real "ship safely" story: you can
+always *see* what changed and *undo* it without a deploy.
+
+> **The clean split to land for the audience:** the *platform* (engineering) makes
+> a change **safe to ship and easy to undo**, and hands over trustworthy data. The
+> *analyst* (data science) decides **whether it worked**. Quan's slide 21 was the
+> analyst's question; this section is the platform that makes it possible.
+
 ## 6. One-line summary per method
 
 - **Unit** — *is the logic right?* (fast, isolated, many)

@@ -6,13 +6,16 @@ import (
 	"fmt"
 	"time"
 
+	"usercounter/internal/flags"
+
 	// Pure-Go SQLite driver: registers the "sqlite" driver name. No CGO, no C
 	// compiler, no external database server -- the whole DB is one file.
 	_ "modernc.org/sqlite"
 )
 
-// DefaultFlagKey is the flag driving the whole feature-flag demo.
-const DefaultFlagKey = "new-button-color"
+// DefaultFlagKey is the flag driving the whole feature-flag demo. The canonical
+// definition lives in the flags package; re-exported here for convenience.
+var DefaultFlagKey = flags.DefaultFlagKey
 
 // DemoUsers are pre-seeded counters so the presenter has known users to click
 // through. Each user id also doubles as its feature-flag bucketing key.
@@ -64,8 +67,21 @@ CREATE TABLE IF NOT EXISTS feature_flags (
   description        TEXT NOT NULL DEFAULT '',
   enabled            INTEGER NOT NULL DEFAULT 0,
   rollout_percentage INTEGER NOT NULL DEFAULT 0,
+  allowlist          TEXT NOT NULL DEFAULT '',
+  blocklist          TEXT NOT NULL DEFAULT '',
   updated_at         TEXT NOT NULL
 );
+
+-- Audit log: one row per configuration change (for history + one-click restore).
+CREATE TABLE IF NOT EXISTS flag_changes (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  flag_key   TEXT NOT NULL,
+  actor      TEXT NOT NULL,
+  summary    TEXT NOT NULL,
+  snapshot   TEXT NOT NULL,
+  changed_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_changes_flag ON flag_changes(flag_key);
 
 CREATE TABLE IF NOT EXISTS flag_evaluations (
   id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -75,8 +91,29 @@ CREATE TABLE IF NOT EXISTS flag_evaluations (
   evaluated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_eval_flag ON flag_evaluations(flag_key);
+
+-- One row per simulated user in an A/B experiment.
+CREATE TABLE IF NOT EXISTS experiment_events (
+  id        INTEGER PRIMARY KEY AUTOINCREMENT,
+  flag_key  TEXT NOT NULL,
+  variant   TEXT NOT NULL,
+  converted INTEGER NOT NULL DEFAULT 0,
+  ts        TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_exp_flag ON experiment_events(flag_key);
 `)
-	return err
+	if err != nil {
+		return err
+	}
+
+	// Add targeting columns to databases created before this feature existed.
+	// SQLite has no "ADD COLUMN IF NOT EXISTS", so we just try and ignore the
+	// "duplicate column" error on databases that already have them.
+	for _, col := range []string{"allowlist", "blocklist"} {
+		database.Exec(fmt.Sprintf(
+			`ALTER TABLE feature_flags ADD COLUMN %s TEXT NOT NULL DEFAULT ''`, col))
+	}
+	return nil
 }
 
 // Seed inserts the demo flag and demo users if they aren't there yet. It is

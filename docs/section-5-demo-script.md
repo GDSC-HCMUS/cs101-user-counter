@@ -3,6 +3,25 @@
 A click-by-click script for the live feature-flag demo. Rehearse it once; it
 takes ~5 minutes.
 
+## Opening — picking up from Quan's section
+
+You come on right after Quan's slide 22 ("How to do A/B testing"). Two sentences
+to connect the sections before you touch the keyboard:
+
+> "Quan just showed that we ship risky changes **behind feature flags** so we can
+> revert in one click — let me show you the **platform** that makes that possible,
+> live."
+
+> "And he ended on **A/B testing**. The statistics — did new really beat old — are
+> the analytics team's job. My job, the platform's job, is to run the experiment
+> **safely**: assign users consistently, log the data, and undo anything instantly.
+> That's what I'll show."
+
+This frames your demo as the **engineering platform** behind two things Quan
+introduced conceptually (feature flags on slide 18, experimentation on slide 21),
+and cleanly hands the *statistics* to the analysts — keeping you on the platform
+side.
+
 ---
 
 ## Before you start
@@ -113,6 +132,53 @@ thresholds mean we're safe to ship. If they were red, CI would block the
 release."*
 
 ---
+
+## Act 5 — Targeting: "decide *who*, not just *how many*"
+
+Reset the flag to 30% first. In **Tab B**, scroll to **Rollout control →
+Targeting rules**.
+
+1. In **Always ON (allowlist)** type `carol`, press Enter. Watch the **bucket
+   grid**: carol's cell (bottom-right, bucket 97 — normally *off* at 30%) lights up
+   with a **green ring**. *"carol is our beta customer — I want her on the new
+   experience no matter what the percentage is."*
+2. In **Always OFF (blocklist)** type `steve`, press Enter. steve's cell (top row,
+   bucket 7 — normally *on*) goes dark with a **red dashed outline**. *"steve hit a
+   bug, so I'm forcing him back to old — again, without touching the rollout."*
+3. Land the point: *"The platform decides **who**, not just how many. This is how
+   you dog-food with the internal team, or protect one big customer — evaluated
+   before the percentage, exactly like LaunchDarkly."*
+
+## Act 6 — Change history & instant rollback (the safety net)
+
+Scroll to the **Change history** card.
+
+1. Point at the audit log: *"Every change I just made is here — who, when, and
+   what: `rollout 30%→60%`, `allowlist []→[carol]`. Nothing happens silently."*
+2. Click **Restore** on an earlier row. The whole dashboard snaps back to that
+   configuration. *"One click rolls back any change — and notice the restore is
+   itself logged. This is the real 'ship safely': you can always see what changed
+   and undo it, with no deploy."*
+
+## Act 7 — Experiment tracking: the platform's half of A/B testing
+
+Scroll to the **Experiment tracking** card. This is where you pick up Quan's
+A/B-testing handoff **from the platform side**.
+
+1. Frame the split up front: *"A/B testing has two halves. Deciding whether new
+   truly beat old — the statistics — is the analytics team's job. The **platform's**
+   job is to run the experiment safely: assign every user consistently and record
+   what happened."*
+2. Click **📈 Generate 400 events**. The two arms fill with **exposures** and
+   **conversions** — e.g. OLD ~30%, NEW ~44%. Stress: *"The platform shows the raw
+   counts. It deliberately does **not** shout 'new wins' — that's not its call."*
+3. Click **⬇ Export events (CSV)**. *"This is the handoff: the platform hands clean,
+   trustworthy event data to the data scientists, who run the significance test.
+   Consistent assignment + reliable logging is what makes their analysis valid."*
+
+**One-liner to land it:** *"The platform's job isn't to declare the winner — it's
+to make shipping the change **safe**, and to hand the analysts data they can
+trust."*
 
 ## If something goes sideways
 

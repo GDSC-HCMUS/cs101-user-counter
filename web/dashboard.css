@@ -60,6 +60,47 @@ input[type="range"] { width: 100%; accent-color: var(--brand); height: 28px; }
 .prop-bar .seg-old { background: var(--old); }
 .prop-bar .seg { display: flex; align-items: center; justify-content: center; color: #fff; font-size: 0.75rem; font-weight: 700; min-width: 0; transition: width 0.3s ease; }
 
+/* --- A/B experiment --- */
+.ab-arms { display: flex; align-items: stretch; gap: 12px; margin: 6px 0 14px; }
+.ab-arm {
+  flex: 1;
+  background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: 12px; padding: 16px; text-align: center;
+}
+.ab-arm-title { font-weight: 600; margin-bottom: 8px; }
+.ab-rate { font-size: 2.4rem; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+.ab-detail { font-size: 0.82rem; }
+.ab-vs { display: flex; align-items: center; color: var(--text-dim); font-weight: 700; }
+
+.ab-verdict {
+  border-radius: 12px; padding: 14px 16px; margin-bottom: 14px;
+  font-weight: 700; text-align: center;
+}
+.ab-verdict.neutral { background: var(--surface-2); color: var(--text-dim); border: 1px solid var(--border); }
+.ab-verdict.win {
+  background: linear-gradient(90deg, rgba(124, 58, 237, 0.15), rgba(236, 72, 153, 0.15));
+  border: 1px solid rgba(124, 58, 237, 0.4); color: var(--text);
+}
+.ab-verdict.inconclusive { background: rgba(234, 179, 8, 0.12); border: 1px solid rgba(234, 179, 8, 0.4); color: var(--text); }
+
+/* --- targeting inputs --- */
+.divider { border: none; border-top: 1px solid var(--border); margin: 20px 0 14px; }
+.mini-title { font-size: 0.95rem; margin: 0 0 10px; }
+.field-label { display: block; font-size: 0.8rem; color: var(--text-dim); margin: 8px 0 4px; font-weight: 600; }
+.target-input {
+  width: 100%; font: inherit; padding: 8px 10px;
+  border: 1px solid var(--border); border-radius: 8px;
+  background: var(--surface-2); color: var(--text);
+}
+.target-input:focus { outline: 2px solid var(--brand); outline-offset: -1px; }
+
+/* targeting markers on the bucket grid */
+.bucket-cell.target-on { outline: 2px solid var(--on); outline-offset: -2px; }
+.bucket-cell.target-off { outline: 2px dashed var(--danger); outline-offset: -2px; }
+
+/* restore button in the audit log */
+.restore-btn { padding: 4px 10px; font-size: 0.8rem; }
+
 /* --- tables --- */
 table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
 th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); }

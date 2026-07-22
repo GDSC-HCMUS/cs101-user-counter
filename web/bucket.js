@@ -19,9 +19,18 @@ function bucketFor(flagKey, userId) {
   return fnv1a32(flagKey + ":" + userId) % 100;
 }
 
-// variantFor mirrors flags.Evaluate: disabled => "old"; otherwise "new" when
-// the user's bucket is below the rollout percentage.
+// variantFor mirrors flags.Evaluate, targeting rules included, in the same
+// order the Go backend uses: kill switch -> blocklist -> allowlist -> % rollout.
 function variantFor(flag, userId) {
   if (!flag.enabled) return "old";
+  if ((flag.blocklist || []).includes(userId)) return "old";
+  if ((flag.allowlist || []).includes(userId)) return "new";
   return bucketFor(flag.key, userId) < flag.rolloutPercentage ? "new" : "old";
+}
+
+// targetingFor returns how a user is being decided, for UI labelling.
+function targetingFor(flag, userId) {
+  if ((flag.blocklist || []).includes(userId)) return "blocked";
+  if ((flag.allowlist || []).includes(userId)) return "allowed";
+  return "rollout";
 }

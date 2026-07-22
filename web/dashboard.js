@@ -9,7 +9,7 @@ const FLAG_KEY = "new-button-color";
 const API = "";
 const $ = (id) => document.getElementById(id);
 
-let flag = { key: FLAG_KEY, enabled: true, rolloutPercentage: 30 };
+let flag = { key: FLAG_KEY, enabled: true, rolloutPercentage: 30, allowlist: [], blocklist: [] };
 let users = []; // [{id, bucket}]
 
 // --- API ---------------------------------------------------------------------
@@ -23,9 +23,16 @@ async function saveFlag() {
   await fetch(`${API}/api/flags/${FLAG_KEY}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ enabled: flag.enabled, rolloutPercentage: flag.rolloutPercentage }),
+    body: JSON.stringify({
+      enabled: flag.enabled,
+      rolloutPercentage: flag.rolloutPercentage,
+      allowlist: flag.allowlist || [],
+      blocklist: flag.blocklist || [],
+      actor: "admin",
+    }),
   });
   toast(`Saved · ${flag.enabled ? flag.rolloutPercentage + "%" : "OFF"}`);
+  await loadHistory(); // reflect the change in the audit log immediately
 }
 
 async function loadUsers() {
@@ -41,6 +48,16 @@ async function loadAnalytics() {
   if (res.ok) renderAnalytics(await res.json());
 }
 
+async function loadExperiment() {
+  const res = await fetch(`${API}/api/flags/${FLAG_KEY}/experiment`);
+  if (res.ok) renderExperiment(await res.json());
+}
+
+async function loadHistory() {
+  const res = await fetch(`${API}/api/flags/${FLAG_KEY}/history`);
+  if (res.ok) renderHistory(await res.json());
+}
+
 // --- rendering ---------------------------------------------------------------
 
 function renderControls() {
@@ -52,6 +69,13 @@ function renderControls() {
   $("enabled-toggle").checked = flag.enabled;
   $("rollout-slider").value = flag.rolloutPercentage;
   $("pct-value").textContent = flag.rolloutPercentage;
+
+  // Only overwrite the targeting inputs when they're not being edited, so we
+  // don't yank text out from under the user mid-typing.
+  const al = $("allowlist-input");
+  const bl = $("blocklist-input");
+  if (document.activeElement !== al) al.value = (flag.allowlist || []).join(", ");
+  if (document.activeElement !== bl) bl.value = (flag.blocklist || []).join(", ");
 }
 
 function renderGrid() {
@@ -63,12 +87,20 @@ function renderGrid() {
 
   for (let i = 0; i < 100; i++) {
     const cell = document.createElement("div");
-    const lit = flag.enabled && i < flag.rolloutPercentage;
+    const uid = byBucket[i];
+    // A targeted user's variant can differ from what their bucket alone implies,
+    // so light the cell by the FULL evaluation (targeting included).
+    const lit = uid !== undefined
+      ? variantFor(flag, uid) === "new"
+      : flag.enabled && i < flag.rolloutPercentage;
     cell.className = "bucket-cell" + (lit ? " on" : "");
-    if (byBucket[i] !== undefined) {
+    if (uid !== undefined) {
       cell.classList.add("user");
-      cell.textContent = byBucket[i].slice(0, 2);
-      cell.title = `${byBucket[i]} (bucket ${i})`;
+      const targeting = targetingFor(flag, uid);
+      if (targeting === "allowed") cell.classList.add("target-on");
+      if (targeting === "blocked") cell.classList.add("target-off");
+      cell.textContent = uid.slice(0, 2);
+      cell.title = `${uid} (bucket ${i})` + (targeting !== "rollout" ? ` — ${targeting} by targeting` : "");
     } else {
       cell.title = `bucket ${i}`;
     }
@@ -116,6 +148,65 @@ function renderAnalytics(a) {
   });
 }
 
+function pct(rate) {
+  return (rate * 100).toFixed(1) + "%";
+}
+
+function renderExperiment(r) {
+  $("ab-old-rate").textContent = r.old.exposed ? pct(r.old.rate) : "—";
+  $("ab-new-rate").textContent = r.new.exposed ? pct(r.new.rate) : "—";
+  $("ab-old-detail").textContent = `${r.old.converted} / ${r.old.exposed} conversions`;
+  $("ab-new-detail").textContent = `${r.new.converted} / ${r.new.exposed} conversions`;
+
+  const note = $("ab-note");
+  if (!r.totalEvents) {
+    note.className = "ab-verdict neutral";
+    note.textContent = "No events yet — generate some traffic to see the platform record exposures.";
+  } else {
+    note.className = "ab-verdict neutral";
+    note.innerHTML = `<b>${r.totalEvents.toLocaleString()}</b> events logged &amp; ready to export. ` +
+      `Whether the difference is <i>real</i> is the analytics team's call — not the platform's.`;
+  }
+}
+
+function renderHistory(entries) {
+  const tbody = $("history-tbody");
+  tbody.innerHTML = "";
+  if (!entries.length) {
+    tbody.innerHTML = `<tr><td colspan="4" class="muted">No changes yet.</td></tr>`;
+    return;
+  }
+  entries.forEach((e) => {
+    const tr = document.createElement("tr");
+    const when = new Date(e.changedAt).toLocaleTimeString();
+    tr.innerHTML = `
+      <td class="muted">${when}</td>
+      <td class="mono">${e.actor}</td>
+      <td>${e.summary}</td>
+      <td></td>`;
+    const btn = document.createElement("button");
+    btn.className = "restore-btn ghost";
+    btn.textContent = "Restore";
+    btn.onclick = () => restore(e.id);
+    tr.lastElementChild.appendChild(btn);
+    tbody.appendChild(tr);
+  });
+}
+
+async function restore(version) {
+  const res = await fetch(`${API}/api/flags/${FLAG_KEY}/restore`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ version, actor: "admin" }),
+  });
+  if (res.ok) {
+    flag = await res.json();
+    renderFlagDependent();
+    await loadHistory();
+    toast(`Restored change #${version}`);
+  }
+}
+
 // Redraw everything that depends on the flag config (instant, client-side).
 function renderFlagDependent() {
   renderControls();
@@ -157,6 +248,36 @@ function wire() {
     renderFlagDependent();
     await saveFlag();
   });
+
+  // Targeting inputs: parse the comma list on change (blur / Enter), then save.
+  const parseInput = (el) => el.value.split(",").map((s) => s.trim()).filter(Boolean);
+  $("allowlist-input").addEventListener("change", async (e) => {
+    flag.allowlist = parseInput(e.target);
+    renderFlagDependent();
+    await saveFlag();
+  });
+  $("blocklist-input").addEventListener("change", async (e) => {
+    flag.blocklist = parseInput(e.target);
+    renderFlagDependent();
+    await saveFlag();
+  });
+
+  $("sim-btn").addEventListener("click", async (e) => {
+    const btn = e.target;
+    btn.disabled = true;
+    btn.textContent = "Generating…";
+    const res = await fetch(`${API}/api/flags/${FLAG_KEY}/simulate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ users: 400 }),
+    });
+    if (res.ok) {
+      renderExperiment(await res.json());
+      toast("Recorded 400 events");
+    }
+    btn.disabled = false;
+    btn.textContent = "📈 Generate 400 events";
+  });
 }
 
 // --- toast -------------------------------------------------------------------
@@ -178,6 +299,8 @@ async function boot() {
   await loadUsers();
   renderFlagDependent();
   await loadAnalytics();
+  await loadExperiment();
+  await loadHistory();
 
   // Poll analytics + user list so the dashboard feels live during the demo.
   setInterval(async () => {
@@ -185,6 +308,7 @@ async function boot() {
     renderUsersTable();
     renderGrid();
     await loadAnalytics();
+    await loadExperiment();
   }, 2000);
 }
 

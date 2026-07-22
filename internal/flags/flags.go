@@ -2,6 +2,10 @@ package flags
 
 import "time"
 
+// DefaultFlagKey is the flag that drives the whole demo (button color rollout
+// and the A/B experiment). It lives here so every package agrees on one name.
+const DefaultFlagKey = "new-button-color"
+
 // Variant names the experience a user is served for a flag.
 const (
 	VariantNew = "new" // the feature is ON  (e.g. the fancy new button color)
@@ -14,7 +18,18 @@ type Flag struct {
 	Description       string    `json:"description"`
 	Enabled           bool      `json:"enabled"`           // master on/off (kill switch)
 	RolloutPercentage int       `json:"rolloutPercentage"` // 0..100
+	Allowlist         []string  `json:"allowlist"`         // targeting: always ON, ignores %
+	Blocklist         []string  `json:"blocklist"`         // targeting: always OFF, ignores %
 	UpdatedAt         time.Time `json:"updatedAt"`
+}
+
+// FlagConfig is the mutable part of a flag that an operator can change from the
+// dashboard.
+type FlagConfig struct {
+	Enabled           bool     `json:"enabled"`
+	RolloutPercentage int      `json:"rolloutPercentage"`
+	Allowlist         []string `json:"allowlist"`
+	Blocklist         []string `json:"blocklist"`
 }
 
 // Evaluation is the decision for one (flag, user) pair.
@@ -32,39 +47,57 @@ type Evaluation struct {
 // This is a PURE function: given the same flag config and user id it always
 // returns the same result. It touches no database, no clock, and no randomness.
 // That is exactly why it is the ideal target for UNIT TESTS -- see flags_test.go.
+//
+// The rules are checked in the same order real platforms use -- individual
+// TARGETING first, then the percentage rollout:
+//
+//	1. kill switch   -> flag disabled means everyone gets old
+//	2. blocklist     -> this user is forced OFF (even at 100%)
+//	3. allowlist     -> this user is forced ON  (even at 0%)
+//	4. % rollout     -> bucket < rolloutPercentage
 func Evaluate(f Flag, userID string) Evaluation {
 	bucket := BucketFor(f.Key, userID)
-
-	// Kill switch: when the flag is turned off, EVERYONE goes back to the old
-	// experience immediately, no matter what bucket they are in.
-	if !f.Enabled {
+	result := func(variant, reason string) Evaluation {
 		return Evaluation{
 			FlagKey: f.Key,
 			UserID:  userID,
-			Variant: VariantOld,
-			On:      false,
+			Variant: variant,
+			On:      variant == VariantNew,
 			Bucket:  bucket,
-			Reason:  "flag disabled (kill switch)",
+			Reason:  reason,
 		}
 	}
 
-	// The user gets the feature when their fixed bucket falls below the current
-	// rollout percentage. Ramp the percentage up and more buckets qualify;
-	// nobody who already qualified ever falls back out.
-	on := bucket < f.RolloutPercentage
-	variant := VariantOld
-	reason := "bucket >= rollout% (not yet rolled out to this user)"
-	if on {
-		variant = VariantNew
-		reason = "bucket < rollout% (rolled out to this user)"
+	// 1. Kill switch: a disabled flag sends EVERYONE to old, no exceptions.
+	if !f.Enabled {
+		return result(VariantOld, "flag disabled (kill switch)")
 	}
 
-	return Evaluation{
-		FlagKey: f.Key,
-		UserID:  userID,
-		Variant: variant,
-		On:      on,
-		Bucket:  bucket,
-		Reason:  reason,
+	// 2. Blocklist wins over everything except the kill switch, so an explicit
+	//    "never show this user" is always safe.
+	if contains(f.Blocklist, userID) {
+		return result(VariantOld, "excluded by targeting (blocklist)")
 	}
+
+	// 3. Allowlist: force the feature ON for specific users regardless of %.
+	//    Handy for the internal team or beta testers.
+	if contains(f.Allowlist, userID) {
+		return result(VariantNew, "targeted on (allowlist)")
+	}
+
+	// 4. Percentage rollout. The user's fixed bucket must fall below the current
+	//    percentage. Ramping % up only ever adds users (sticky).
+	if bucket < f.RolloutPercentage {
+		return result(VariantNew, "bucket < rollout% (rolled out to this user)")
+	}
+	return result(VariantOld, "bucket >= rollout% (not yet rolled out to this user)")
+}
+
+func contains(list []string, id string) bool {
+	for _, x := range list {
+		if x == id {
+			return true
+		}
+	}
+	return false
 }

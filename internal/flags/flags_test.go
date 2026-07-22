@@ -85,6 +85,34 @@ func TestEvaluate_RollingUpIsSticky(t *testing.T) {
 	}
 }
 
+// 4b) TARGETING rules override the percentage rollout, in a defined order.
+//     This is the platform behaviour: individual targeting beats the rollout.
+func TestEvaluate_Targeting(t *testing.T) {
+	// An allowlisted user is ON even at 0% rollout.
+	allow := Flag{Key: testFlagKey, Enabled: true, RolloutPercentage: 0, Allowlist: []string{"vip"}}
+	if got := Evaluate(allow, "vip"); got.Variant != VariantNew {
+		t.Errorf("allowlisted user at 0%% should be new, got %+v", got)
+	}
+
+	// A blocklisted user is OFF even at 100% rollout.
+	block := Flag{Key: testFlagKey, Enabled: true, RolloutPercentage: 100, Blocklist: []string{"banned"}}
+	if got := Evaluate(block, "banned"); got.Variant != VariantOld {
+		t.Errorf("blocklisted user at 100%% should be old, got %+v", got)
+	}
+
+	// The kill switch still beats an allowlist.
+	killed := Flag{Key: testFlagKey, Enabled: false, RolloutPercentage: 100, Allowlist: []string{"vip"}}
+	if got := Evaluate(killed, "vip"); got.Variant != VariantOld {
+		t.Errorf("kill switch should beat allowlist, got %+v", got)
+	}
+
+	// Blocklist beats allowlist when a user is (mis)configured into both.
+	both := Flag{Key: testFlagKey, Enabled: true, RolloutPercentage: 100, Allowlist: []string{"x"}, Blocklist: []string{"x"}}
+	if got := Evaluate(both, "x"); got.Variant != VariantOld {
+		t.Errorf("blocklist should beat allowlist, got %+v", got)
+	}
+}
+
 // 5) Buckets are always in range [0, 100).
 func TestBucket_AlwaysInRange(t *testing.T) {
 	for i := 0; i < 10000; i++ {

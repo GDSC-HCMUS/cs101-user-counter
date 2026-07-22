@@ -55,6 +55,16 @@
           <button class="preset-btn" data-pct="100">100%</button>
           <button class="preset-btn kill" id="kill-btn">⛔ Kill switch</button>
         </div>
+
+        <hr class="divider" />
+        <h3 class="mini-title">Targeting rules <span class="muted" style="font-weight:400;font-size:0.8rem;">— override the % for specific users</span></h3>
+        <label class="field-label">Always ON (allowlist)</label>
+        <input type="text" id="allowlist-input" class="target-input" placeholder="e.g. steve, amy" />
+        <label class="field-label">Always OFF (blocklist)</label>
+        <input type="text" id="blocklist-input" class="target-input" placeholder="e.g. bob" />
+        <p class="muted" style="font-size:0.8rem; margin:8px 0 0;">
+          Comma-separated user ids. Applied before the % rollout — handy for the internal team or beta users.
+        </p>
       </div>
 
       <!-- Bucket grid -->
@@ -81,6 +91,39 @@
       </div>
     </div>
 
+    <!-- Experiment tracking (platform side) -->
+    <div class="card">
+      <h2>Experiment tracking <span class="muted" style="font-weight:400;font-size:0.85rem;">— the platform's job: assign &amp; record</span></h2>
+      <p class="subtitle">
+        The platform consistently assigns each user to a variant and logs every
+        <b>exposure</b> and <b>conversion</b>. It does <b>not</b> decide the winner —
+        that raw data is exported to the analytics team to judge.
+      </p>
+
+      <div class="ab-arms">
+        <div class="ab-arm">
+          <div class="ab-arm-title"><span class="badge old">OLD</span> control</div>
+          <div class="ab-rate" id="ab-old-rate">—</div>
+          <div class="ab-detail muted" id="ab-old-detail">no events yet</div>
+        </div>
+        <div class="ab-arm">
+          <div class="ab-arm-title"><span class="badge new">NEW</span> variant</div>
+          <div class="ab-rate" id="ab-new-rate" style="color:var(--new-b);">—</div>
+          <div class="ab-detail muted" id="ab-new-detail">no events yet</div>
+        </div>
+      </div>
+
+      <div id="ab-note" class="ab-verdict neutral">
+        No events yet — generate some traffic to see the platform record exposures.
+      </div>
+
+      <div class="row">
+        <button id="sim-btn" class="primary">📈 Generate 400 events</button>
+        <a id="export-btn" href="/api/flags/new-button-color/events.csv" class="ghost" style="text-decoration:none;">⬇ Export events (CSV)</a>
+        <span class="muted" style="font-size:0.85rem;">→ handed to the analytics team for significance testing</span>
+      </div>
+    </div>
+
     <div class="grid2">
       <!-- Users table -->
       <div class="card">
@@ -104,6 +147,18 @@
             <tbody id="recent-tbody"></tbody>
           </table>
         </div>
+      </div>
+    </div>
+
+    <!-- Change history / audit log -->
+    <div class="card">
+      <h2>Change history <span class="muted" style="font-weight:400;font-size:0.85rem;">— every config change is recorded &amp; reversible</span></h2>
+      <p class="subtitle">The audit log: who changed what, when. Click <b>Restore</b> to roll any change back — the safety net behind shipping fast.</p>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>when</th><th>who</th><th>change</th><th></th></tr></thead>
+          <tbody id="history-tbody"></tbody>
+        </table>
       </div>
     </div>
   </div>
