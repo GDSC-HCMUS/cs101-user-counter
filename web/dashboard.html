@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Feature Flag Dashboard · User Counter</title>
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="dashboard.css" />
+</head>
+<body>
+  <nav class="nav">
+    <div class="brand">Feature Flag <span>Dashboard</span></div>
+    <a href="index.html">← Counter app</a>
+  </nav>
+
+  <div class="container">
+    <!-- Flag identity -->
+    <div class="card">
+      <div class="row" style="justify-content: space-between;">
+        <div>
+          <h2 style="margin-bottom:2px;"><span class="mono" id="flag-key">new-button-color</span></h2>
+          <p class="subtitle" id="flag-desc" style="margin:0;">—</p>
+        </div>
+        <span class="badge" id="flag-updated">updated —</span>
+      </div>
+    </div>
+
+    <div class="grid2">
+      <!-- Control panel -->
+      <div class="card">
+        <h2>Rollout control</h2>
+        <p class="subtitle">Change these and every user is re-bucketed instantly.</p>
+
+        <div class="row" style="justify-content: space-between; margin-bottom: 20px;">
+          <div>
+            <div style="font-weight:600;">Feature enabled</div>
+            <div class="muted" style="font-size:0.82rem;">master kill switch</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="enabled-toggle" />
+            <span class="slider-track"></span>
+          </label>
+        </div>
+
+        <div style="margin-bottom: 8px;">
+          <span class="pct-display"><span id="pct-value">30</span>%</span>
+          <span class="muted">of users see the new experience</span>
+        </div>
+        <input type="range" id="rollout-slider" min="0" max="100" value="30" />
+
+        <div class="row" style="margin-top: 14px;">
+          <button class="preset-btn" data-pct="0">0%</button>
+          <button class="preset-btn" data-pct="30">30%</button>
+          <button class="preset-btn" data-pct="60">60%</button>
+          <button class="preset-btn" data-pct="100">100%</button>
+          <button class="preset-btn kill" id="kill-btn">⛔ Kill switch</button>
+        </div>
+      </div>
+
+      <!-- Bucket grid -->
+      <div class="card">
+        <h2>Who sees it? <span class="muted" style="font-weight:400;font-size:0.85rem;">(100 buckets)</span></h2>
+        <p class="subtitle">Each square = 1% of users. Lit = new experience. Outlined = a known user.</p>
+        <div class="bucket-grid" id="bucket-grid"></div>
+      </div>
+    </div>
+
+    <!-- Analytics -->
+    <div class="card">
+      <h2>Live analytics</h2>
+      <p class="subtitle">Recomputed from real evaluations every 2s · reflects the current rollout.</p>
+      <div class="tiles">
+        <div class="tile"><div class="num" id="stat-users">0</div><div class="label">users seen</div></div>
+        <div class="tile"><div class="num" id="stat-new" style="color:var(--new-b);">0</div><div class="label">on new</div></div>
+        <div class="tile"><div class="num" id="stat-old">0</div><div class="label">on old</div></div>
+        <div class="tile"><div class="num" id="stat-total">0</div><div class="label">total evals</div></div>
+      </div>
+      <div class="prop-bar" id="prop-bar">
+        <div class="seg seg-new" style="width:0%"></div>
+        <div class="seg seg-old" style="width:100%"></div>
+      </div>
+    </div>
+
+    <div class="grid2">
+      <!-- Users table -->
+      <div class="card">
+        <h2>Users &amp; their buckets</h2>
+        <p class="subtitle">Sorted by bucket. Watch who flips as you raise the rollout.</p>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>user</th><th>bucket</th><th>variant</th></tr></thead>
+            <tbody id="users-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Recent evaluations -->
+      <div class="card">
+        <h2>Recent evaluations</h2>
+        <p class="subtitle">The last 20 times a user was served a variant.</p>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>user</th><th>variant</th><th>when</th></tr></thead>
+            <tbody id="recent-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script src="bucket.js"></script>
+  <script src="dashboard.js"></script>
+</body>
+</html>

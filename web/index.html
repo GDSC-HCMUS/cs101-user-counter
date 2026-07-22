@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>User Counter</title>
+  <link rel="stylesheet" href="styles.css" />
+  <style>
+    .counter-value {
+      font-size: 4.5rem;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      text-align: center;
+      margin: 8px 0 4px;
+      font-variant-numeric: tabular-nums;
+    }
+    .variant-banner {
+      text-align: center;
+      padding: 12px;
+      border-radius: 12px;
+      margin-bottom: 20px;
+      font-weight: 600;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+    }
+    .variant-banner.new {
+      background: linear-gradient(90deg, rgba(124, 58, 237, 0.12), rgba(236, 72, 153, 0.12));
+      border-color: rgba(124, 58, 237, 0.35);
+    }
+    /* THE FEATURE-FLAGGED BUTTON. Its color is decided by the feature flag. */
+    .btn-increment {
+      width: 100%;
+      font-size: 1.2rem;
+      padding: 16px;
+      border: none;
+      color: #fff;
+      border-radius: 12px;
+      margin-bottom: 12px;
+    }
+    .btn-increment.variant-old { background: var(--old); }
+    .btn-increment.variant-new {
+      background: linear-gradient(90deg, var(--new-a), var(--new-b));
+      box-shadow: 0 6px 20px rgba(124, 58, 237, 0.35);
+    }
+    .user-chip {
+      display: inline-flex; align-items: center; gap: 8px;
+      background: var(--surface-2); border: 1px solid var(--border);
+      padding: 6px 12px; border-radius: 999px; font-weight: 600;
+    }
+    .user-btn { padding: 7px 12px; font-size: 0.85rem; }
+    .user-btn.active { background: var(--brand); color: #fff; border-color: transparent; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .dot.new { background: linear-gradient(90deg, var(--new-a), var(--new-b)); }
+    .dot.old { background: var(--off); }
+  </style>
+</head>
+<body>
+  <nav class="nav">
+    <div class="brand">User<span>Counter</span></div>
+    <a href="dashboard.html">Feature Flag Dashboard →</a>
+  </nav>
+
+  <div class="container" style="max-width: 620px;">
+    <div class="card">
+      <div class="row" style="justify-content: space-between; margin-bottom: 18px;">
+        <span class="muted" style="font-size: 0.9rem;">Signed in as</span>
+        <span class="user-chip">
+          <span id="user-name" class="mono">—</span>
+          <span id="user-bucket" class="badge">bucket —</span>
+        </span>
+      </div>
+
+      <div id="variant-banner" class="variant-banner">Loading…</div>
+
+      <div class="counter-value mono" id="counter-value">—</div>
+      <p class="muted" style="text-align:center; margin-top:0;">current value</p>
+
+      <button id="btn-increment" class="btn-increment variant-old">+ Increment</button>
+      <div class="row" style="justify-content: center;">
+        <button id="btn-refresh" class="ghost">↻ Refresh</button>
+        <button id="btn-delete" class="danger">🗑 Delete counter</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Switch user</h2>
+      <p class="subtitle">
+        Each user is identified by their counter id, which decides their feature-flag bucket.
+        Click around to simulate different people hitting the app.
+      </p>
+      <div id="user-list" class="row"></div>
+      <div class="row" style="margin-top: 12px;">
+        <button id="btn-new-user" class="ghost">+ New random user</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script src="bucket.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

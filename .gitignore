@@ -1,0 +1,9 @@
+# build output
+/bin/
+
+# local database (created at runtime)
+/data/
+
+# OS / editor cruft
+.DS_Store
+*.swp
