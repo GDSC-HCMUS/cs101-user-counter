@@ -10,7 +10,7 @@
 <body>
   <nav class="nav">
     <div class="brand">Feature Flag <span>Dashboard</span></div>
-    <a href="index.html">← Counter app</a>
+    <span class="badge">internal · admin only</span>
   </nav>
 
   <div class="container">
@@ -70,7 +70,7 @@
       <!-- Bucket grid -->
       <div class="card">
         <h2>Who sees it? <span class="muted" style="font-weight:400;font-size:0.85rem;">(100 buckets)</span></h2>
-        <p class="subtitle">Each square = 1% of users. Lit = new experience. Outlined = a known user.</p>
+        <p class="subtitle">Each square = 1% of users. Lit = new experience. Outlined = a known user. <b>Hover a square</b> to see its counter ids.</p>
         <div class="bucket-grid" id="bucket-grid"></div>
       </div>
     </div>
@@ -88,39 +88,6 @@
       <div class="prop-bar" id="prop-bar">
         <div class="seg seg-new" style="width:0%"></div>
         <div class="seg seg-old" style="width:100%"></div>
-      </div>
-    </div>
-
-    <!-- Experiment tracking (platform side) -->
-    <div class="card">
-      <h2>Experiment tracking <span class="muted" style="font-weight:400;font-size:0.85rem;">— the platform's job: assign &amp; record</span></h2>
-      <p class="subtitle">
-        The platform consistently assigns each user to a variant and logs every
-        <b>exposure</b> and <b>conversion</b>. It does <b>not</b> decide the winner —
-        that raw data is exported to the analytics team to judge.
-      </p>
-
-      <div class="ab-arms">
-        <div class="ab-arm">
-          <div class="ab-arm-title"><span class="badge old">OLD</span> control</div>
-          <div class="ab-rate" id="ab-old-rate">—</div>
-          <div class="ab-detail muted" id="ab-old-detail">no events yet</div>
-        </div>
-        <div class="ab-arm">
-          <div class="ab-arm-title"><span class="badge new">NEW</span> variant</div>
-          <div class="ab-rate" id="ab-new-rate" style="color:var(--new);">—</div>
-          <div class="ab-detail muted" id="ab-new-detail">no events yet</div>
-        </div>
-      </div>
-
-      <div id="ab-note" class="ab-verdict neutral">
-        No events yet — generate some traffic to see the platform record exposures.
-      </div>
-
-      <div class="row">
-        <button id="sim-btn" class="primary">📈 Generate 400 events</button>
-        <a id="export-btn" href="/api/flags/new-button-color/events.csv" class="ghost" style="text-decoration:none;">⬇ Export events (CSV)</a>
-        <span class="muted" style="font-size:0.85rem;">→ handed to the analytics team for significance testing</span>
       </div>
     </div>
 

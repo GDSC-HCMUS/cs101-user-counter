@@ -19,12 +19,13 @@ Verify:
 k6 version
 ```
 
-## 2. Start the server
+## 2. Start the counter server
 
-In one terminal, from the project root:
+The load test hits the **public counter server** (:8080). In one terminal, from
+the project root:
 
 ```bash
-go run ./cmd/server
+make run-counter        # or: go run ./cmd/counter-server
 ```
 
 ## 3. Run the load test

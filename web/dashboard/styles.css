@@ -1,4 +1,6 @@
-/* Shared styles for the User Counter app + Feature Flag dashboard. */
+/* Base styles for the admin dashboard (served by the internal flags-server).
+   The public counter app ships its own copy at web/counter/styles.css — the two
+   servers are deployed independently, so keep the copies in sync by hand. */
 
 :root {
   --bg: #f4f5f9;
