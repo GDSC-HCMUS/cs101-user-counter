@@ -1,9 +1,11 @@
 name: CI
 
 # Runs on every push to a pull request targeting master (the "commit push in PR"
-# case), and can be triggered by hand. Two jobs run in parallel:
-#   * test  — the unit and integration test suites
-#   * smoke — builds BOTH servers, boots them, and hits real endpoints
+# case), and can be triggered by hand. Jobs run in parallel:
+#   * test    — the unit and integration test suites
+#   * counter — builds the binaries, boots the PUBLIC counter server, hits real endpoints
+#   * flags   — builds the binaries, boots the ADMIN flags server, hits real endpoints
+# A final `report` job rolls all three results up into the run summary.
 on:
   pull_request:
     branches: [master]
@@ -33,8 +35,8 @@ jobs:
       - name: Integration tests
         run: make test-integration
 
-  smoke:
-    name: Build & run both servers
+  counter:
+    name: Counter server (public) smoke
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -44,19 +46,18 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Build both binaries
+      - name: Build binaries
         run: make build
 
-      - name: Run both servers and smoke-test them
+      - name: Run the public counter server and smoke-test it
         run: |
           set -euo pipefail
-          DB="${RUNNER_TEMP}/ci.db"
+          DB="${RUNNER_TEMP}/counter.db"
 
-          # Start the public counter server, wait until it's ready, THEN start the
-          # admin flags server (serializes the initial migrate/seed on the shared
-          # SQLite file).
-          C=""; F=""
-          cleanup() { kill "$C" "$F" 2>/dev/null || true; }
+          # The counter server migrates + seeds its own SQLite file, so it boots
+          # standalone — no admin server needed.
+          C=""
+          cleanup() { kill "$C" 2>/dev/null || true; }
           trap cleanup EXIT
 
           wait_for() {
@@ -72,11 +73,6 @@ jobs:
           echo "Waiting for the public counter server (:8080)…"
           wait_for http://localhost:8080/
 
-          ./bin/flags-server -db "$DB" >flags.log 2>&1 &
-          F=$!
-          echo "Waiting for the admin flags server (:8090)…"
-          wait_for http://localhost:8090/
-
           echo "→ counter app root serves"
           curl -fsS http://localhost:8080/ >/dev/null
 
@@ -89,9 +85,6 @@ jobs:
           curl -fsS "http://localhost:8080/api/flags/new-button-color/evaluate?userId=ci" \
             | grep -q '"variant"'
 
-          echo "→ dashboard root serves on the admin server"
-          curl -fsS http://localhost:8090/ >/dev/null
-
           echo "→ security boundary: the public server must NOT expose flag mutation"
           code=$(curl -s -o /dev/null -w '%{http_code}' -X PUT \
             -H 'Content-Type: application/json' \
@@ -101,10 +94,109 @@ jobs:
             echo "::error::public server exposed flag mutation (HTTP $code)"; exit 1
           fi
 
-          echo "All smoke checks passed."
+          echo "All counter smoke checks passed."
+          {
+            echo "### Counter server (public) — smoke ✅"
+            echo ""
+            echo "- app root serves"
+            echo "- create + increment a counter"
+            echo "- read-only flag evaluation works"
+            echo "- flag mutation is correctly **404** (admin-only, not exposed here)"
+          } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Dump server logs on failure
+      - name: Dump server log on failure
         if: failure()
         run: |
           echo "===== counter.log ====="; cat counter.log 2>/dev/null || true
+
+  flags:
+    name: Flags server (admin) smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build binaries
+        run: make build
+
+      - name: Run the admin flags server and smoke-test it
+        run: |
+          set -euo pipefail
+          DB="${RUNNER_TEMP}/flags.db"
+
+          # The flags server migrates + seeds its own SQLite file, so it boots
+          # standalone — no counter server needed.
+          F=""
+          cleanup() { kill "$F" 2>/dev/null || true; }
+          trap cleanup EXIT
+
+          wait_for() {
+            for _ in $(seq 1 40); do
+              curl -fsS "$1" >/dev/null 2>&1 && return 0
+              sleep 0.5
+            done
+            echo "::error::timed out waiting for $1"; return 1
+          }
+
+          ./bin/flags-server -db "$DB" >flags.log 2>&1 &
+          F=$!
+          echo "Waiting for the admin flags server (:8090)…"
+          wait_for http://localhost:8090/
+
+          echo "→ dashboard root serves"
+          curl -fsS http://localhost:8090/ >/dev/null
+
+          echo "→ flag config is readable"
+          curl -fsS http://localhost:8090/api/flags/new-button-color \
+            | grep -q '"rolloutPercentage"'
+
+          echo "→ flag mutation works here (this is the admin control plane)"
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X PUT \
+            -H 'Content-Type: application/json' \
+            -d '{"enabled":true,"rolloutPercentage":100}' \
+            http://localhost:8090/api/flags/new-button-color)
+          if [ "$code" != "200" ]; then
+            echo "::error::admin server failed to update flag (HTTP $code)"; exit 1
+          fi
+
+          echo "All flags smoke checks passed."
+          {
+            echo "### Flags server (admin) — smoke ✅"
+            echo ""
+            echo "- dashboard root serves"
+            echo "- flag config is readable"
+            echo "- flag mutation works (**200** — admin control plane)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Dump server log on failure
+        if: failure()
+        run: |
           echo "===== flags.log ====="; cat flags.log 2>/dev/null || true
+
+  report:
+    name: CI report
+    runs-on: ubuntu-latest
+    needs: [test, counter, flags]
+    if: always()
+    steps:
+      - name: Post rollup to the run summary
+        run: |
+          {
+            echo "## CI summary"
+            echo ""
+            echo "| Job | Result |"
+            echo "| --- | :---: |"
+            echo "| Unit & integration tests      | \`${{ needs.test.result }}\` |"
+            echo "| Counter server (public) smoke | \`${{ needs.counter.result }}\` |"
+            echo "| Flags server (admin) smoke    | \`${{ needs.flags.result }}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Fail if any job did not succeed
+        if: needs.test.result != 'success' || needs.counter.result != 'success' || needs.flags.result != 'success'
+        run: |
+          echo "::error::one or more CI jobs did not succeed"
+          exit 1
