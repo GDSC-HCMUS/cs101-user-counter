@@ -4,8 +4,8 @@
 // ask "is the code CORRECT?". A load test asks "does the system stay FAST and
 // RELIABLE when many users hit it at once?".
 //
-// Run it against a running server:
-//   go run ./cmd/server           # terminal 1
+// Run it against a running counter server:
+//   go run ./cmd/counter-server       # terminal 1  (the public :8080 server)
 //   k6 run loadtest/counter_load.js   # terminal 2
 //
 // Point it elsewhere with:  k6 run -e BASE_URL=http://localhost:8080 ...
@@ -14,7 +14,7 @@ import http from "k6/http";
 import { check, sleep } from "k6";
 import { Trend } from "k6/metrics";
 
-const BASE_URL = __ENV.BASE_URL || "http://localhost:8080";
+const BASE_URL = __ENV.BASE_URL || "https://nonprobative-miki-hawknosed.ngrok-free.dev/";
 
 // A custom metric so we can see the full counter lifecycle latency separately.
 const lifecycleDuration = new Trend("counter_lifecycle_ms", true);

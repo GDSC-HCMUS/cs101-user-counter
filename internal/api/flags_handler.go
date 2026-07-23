@@ -1,12 +1,9 @@
 package api
 
 import (
-	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"net/http"
-	"strconv"
-	"time"
 
 	"usercounter/internal/flags"
 )
@@ -115,66 +112,6 @@ func (s *Server) handleFlagAnalytics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, a)
-}
-
-// GET /api/flags/{key}/experiment
-// Returns the platform's exposure/conversion tracking -- raw counts, no verdict.
-func (s *Server) handleExperimentSummary(w http.ResponseWriter, r *http.Request) {
-	res, err := s.flags.Summary(r.PathValue("key"))
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, res)
-}
-
-// POST /api/flags/{key}/simulate
-// Body: {"users": 400}. Records a fresh batch of synthetic exposure/conversion
-// events -- standing in for real traffic flowing through the platform.
-func (s *Server) handleSimulate(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Users int `json:"users"`
-	}
-	_ = json.NewDecoder(r.Body).Decode(&body)
-
-	n := body.Users
-	if n <= 0 {
-		n = 400
-	}
-	if n > 20000 {
-		n = 20000 // keep the demo snappy
-	}
-
-	key := r.PathValue("key")
-	if err := s.flags.Simulate(key, n); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	res, err := s.flags.Summary(key)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, res)
-}
-
-// GET /api/flags/{key}/events.csv
-// Exports the raw exposure/conversion events as CSV -- what the platform hands
-// to the analytics/data-science team to actually judge the experiment.
-func (s *Server) handleExportEvents(w http.ResponseWriter, r *http.Request) {
-	events, err := s.flags.Events(r.PathValue("key"))
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	w.Header().Set("Content-Type", "text/csv")
-	w.Header().Set("Content-Disposition", `attachment; filename="experiment_events.csv"`)
-	cw := csv.NewWriter(w)
-	cw.Write([]string{"variant", "converted", "ts"})
-	for _, e := range events {
-		cw.Write([]string{e.Variant, strconv.FormatBool(e.Converted), e.TS.Format(time.RFC3339)})
-	}
-	cw.Flush()
 }
 
 // GET /api/flags/{key}/history

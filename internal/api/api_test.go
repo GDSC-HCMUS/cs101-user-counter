@@ -17,15 +17,24 @@ import (
 //
 // Unlike a unit test, an integration test checks that several real pieces work
 // TOGETHER: the HTTP router, the request handlers, and a real SQLite database.
-// We start an in-process test server (httptest) backed by a fresh database file
-// in a temp directory, then talk to it over real HTTP.
+//
+// The app is deployed as TWO servers sharing one database — a PUBLIC counter
+// server and an ADMIN flags server. Our test environment starts both against a
+// fresh temp database, so we can talk to each over real HTTP and also prove the
+// security boundary between them (see TestServerBoundaries).
 //
 // Run just these:   go test ./internal/api/ -v
 // ---------------------------------------------------------------------------
 
-// newTestServer spins up the full API against a brand-new SQLite database.
+// testEnv holds the two servers, both backed by the same fresh database file.
+type testEnv struct {
+	counter *httptest.Server // public: counter ops + read-only flag evaluate
+	flags   *httptest.Server // admin: all flag config / experiment / audit
+}
+
+// newTestEnv spins up both servers against a brand-new SQLite database.
 // t.TempDir() is cleaned up automatically, so every test starts empty.
-func newTestServer(t *testing.T) *httptest.Server {
+func newTestEnv(t *testing.T) *testEnv {
 	t.Helper()
 
 	dbPath := filepath.Join(t.TempDir(), "test.db")
@@ -41,9 +50,13 @@ func newTestServer(t *testing.T) *httptest.Server {
 	}
 	t.Cleanup(func() { database.Close() })
 
-	srv := httptest.NewServer(api.NewServer(database, "")) // "" = no static files
-	t.Cleanup(srv.Close)
-	return srv
+	env := &testEnv{
+		counter: httptest.NewServer(api.NewCounterServer(database, "")), // "" = no static files
+		flags:   httptest.NewServer(api.NewFlagsServer(database, "")),
+	}
+	t.Cleanup(env.counter.Close)
+	t.Cleanup(env.flags.Close)
+	return env
 }
 
 // counterResponse mirrors the JSON the API returns for a counter.
@@ -54,12 +67,13 @@ type counterResponse struct {
 
 // The full lifecycle a user performs: create -> increment (x3) -> get -> delete.
 // This is the single most valuable integration test: it exercises every counter
-// endpoint and the database in one realistic flow.
+// endpoint and the database in one realistic flow — all on the PUBLIC server.
 func TestCounterLifecycle(t *testing.T) {
-	srv := newTestServer(t)
+	env := newTestEnv(t)
+	base := env.counter.URL
 
 	// 1) CREATE
-	res, err := http.Post(srv.URL+"/api/counters", "application/json",
+	res, err := http.Post(base+"/api/counters", "application/json",
 		bytes.NewBufferString(`{"id":"demo-counter"}`))
 	if err != nil {
 		t.Fatalf("create request: %v", err)
@@ -75,7 +89,7 @@ func TestCounterLifecycle(t *testing.T) {
 
 	// 2) INCREMENT three times; value should climb 1 -> 2 -> 3.
 	for want := int64(1); want <= 3; want++ {
-		res, err := http.Post(srv.URL+"/api/counters/demo-counter/increment", "", nil)
+		res, err := http.Post(base+"/api/counters/demo-counter/increment", "", nil)
 		if err != nil {
 			t.Fatalf("increment request: %v", err)
 		}
@@ -87,7 +101,7 @@ func TestCounterLifecycle(t *testing.T) {
 	}
 
 	// 3) GET the current value.
-	res, err = http.Get(srv.URL + "/api/counters/demo-counter")
+	res, err = http.Get(base + "/api/counters/demo-counter")
 	if err != nil {
 		t.Fatalf("get request: %v", err)
 	}
@@ -98,7 +112,7 @@ func TestCounterLifecycle(t *testing.T) {
 	}
 
 	// 4) DELETE it.
-	req, _ := http.NewRequest(http.MethodDelete, srv.URL+"/api/counters/demo-counter", nil)
+	req, _ := http.NewRequest(http.MethodDelete, base+"/api/counters/demo-counter", nil)
 	res, err = http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatalf("delete request: %v", err)
@@ -108,7 +122,7 @@ func TestCounterLifecycle(t *testing.T) {
 	}
 
 	// 5) GET again -> 404, because it's gone.
-	res, err = http.Get(srv.URL + "/api/counters/demo-counter")
+	res, err = http.Get(base + "/api/counters/demo-counter")
 	if err != nil {
 		t.Fatalf("get-after-delete request: %v", err)
 	}
@@ -121,8 +135,8 @@ func TestCounterLifecycle(t *testing.T) {
 // counter.ValidateID logic (covered exhaustively by the UNIT tests) is actually
 // wired into the create endpoint -- the seam a unit test alone can't check.
 func TestCreateCounterRejectsInvalidID(t *testing.T) {
-	srv := newTestServer(t)
-	res, err := http.Post(srv.URL+"/api/counters", "application/json",
+	env := newTestEnv(t)
+	res, err := http.Post(env.counter.URL+"/api/counters", "application/json",
 		bytes.NewBufferString(`{"id":"has a space"}`))
 	if err != nil {
 		t.Fatalf("create request: %v", err)
@@ -135,8 +149,8 @@ func TestCreateCounterRejectsInvalidID(t *testing.T) {
 // Incrementing a counter that was never created must 404 rather than silently
 // creating one. Error cases matter as much as happy paths.
 func TestIncrementMissingCounterReturns404(t *testing.T) {
-	srv := newTestServer(t)
-	res, err := http.Post(srv.URL+"/api/counters/nope/increment", "", nil)
+	env := newTestEnv(t)
+	res, err := http.Post(env.counter.URL+"/api/counters/nope/increment", "", nil)
 	if err != nil {
 		t.Fatalf("request: %v", err)
 	}
@@ -145,39 +159,41 @@ func TestIncrementMissingCounterReturns404(t *testing.T) {
 	}
 }
 
-// The feature-flag endpoint must return "new" for someone below the rollout and
-// "old" once we disable the flag. This proves the API layer wires the pure
-// Evaluate() logic to real, stored config.
+// The feature-flag evaluation must return "new" for someone below the rollout
+// and "old" once we disable the flag. This spans BOTH servers: an admin changes
+// the config on the flags server, and a user's evaluation on the public counter
+// server immediately reflects it (they share the database).
 func TestFlagEvaluateAndKillSwitch(t *testing.T) {
-	srv := newTestServer(t)
+	env := newTestEnv(t)
 	key := db.DefaultFlagKey
 
-	// Seed defaults: enabled at 30%. Find a user who is currently "new" by
-	// bumping the rollout to 100% first, then reason about the kill switch.
-	setFlag(t, srv, key, true, 100)
-	eval := evaluate(t, srv, key, "alice")
+	// Admin bumps the rollout to 100% on the FLAGS server...
+	setFlag(t, env.flags.URL, key, true, 100)
+	// ...and the user's evaluation on the PUBLIC server now says "new".
+	eval := evaluate(t, env.counter.URL, key, "alice")
 	if eval.Variant != "new" {
 		t.Fatalf("at 100%%, alice should be new, got %q", eval.Variant)
 	}
 
 	// Kill switch: disable the flag -> everyone is "old", even at 100%.
-	setFlag(t, srv, key, false, 100)
-	eval = evaluate(t, srv, key, "alice")
+	setFlag(t, env.flags.URL, key, false, 100)
+	eval = evaluate(t, env.counter.URL, key, "alice")
 	if eval.Variant != "old" {
 		t.Fatalf("with kill switch on, alice should be old, got %q", eval.Variant)
 	}
 }
 
-// Analytics should count the distinct users we've evaluated.
+// Analytics on the flags server should count the distinct users the PUBLIC
+// server has evaluated — the two servers meet through the shared database.
 func TestFlagAnalyticsCountsUsers(t *testing.T) {
-	srv := newTestServer(t)
+	env := newTestEnv(t)
 	key := db.DefaultFlagKey
 
 	for _, u := range []string{"alice", "bob", "carol", "alice"} { // alice twice
-		evaluate(t, srv, key, u)
+		evaluate(t, env.counter.URL, key, u)
 	}
 
-	res, err := http.Get(srv.URL + "/api/flags/" + key + "/analytics")
+	res, err := http.Get(env.flags.URL + "/api/flags/" + key + "/analytics")
 	if err != nil {
 		t.Fatalf("analytics request: %v", err)
 	}
@@ -194,71 +210,38 @@ func TestFlagAnalyticsCountsUsers(t *testing.T) {
 	}
 }
 
-// Simulating traffic then reading the experiment summary should report both
-// arms with exposure counts -- the platform's tracking, no verdict.
-func TestSimulateAndExperimentSummary(t *testing.T) {
-	srv := newTestServer(t)
-	key := db.DefaultFlagKey
-
-	body, _ := json.Marshal(map[string]int{"users": 400})
-	res, err := http.Post(srv.URL+"/api/flags/"+key+"/simulate", "application/json",
-		bytes.NewReader(body))
-	if err != nil {
-		t.Fatalf("simulate request: %v", err)
-	}
-	if res.StatusCode != http.StatusOK {
-		t.Fatalf("simulate: want 200, got %d", res.StatusCode)
-	}
-
-	var sum struct {
-		New         struct{ Exposed int `json:"exposed"` } `json:"new"`
-		Old         struct{ Exposed int `json:"exposed"` } `json:"old"`
-		TotalEvents int                                     `json:"totalEvents"`
-	}
-	get, err := http.Get(srv.URL + "/api/flags/" + key + "/experiment")
-	if err != nil {
-		t.Fatalf("experiment request: %v", err)
-	}
-	decode(t, get, &sum)
-
-	if sum.TotalEvents != 400 {
-		t.Errorf("total events = %d, want 400", sum.TotalEvents)
-	}
-	if sum.New.Exposed == 0 || sum.Old.Exposed == 0 {
-		t.Errorf("both arms should have exposures, got new=%d old=%d", sum.New.Exposed, sum.Old.Exposed)
-	}
-}
-
-// Targeting: an allowlisted user is served "new" even at 0% rollout.
+// Targeting: an allowlisted user is served "new" even at 0% rollout. The admin
+// sets the rule on the flags server; the user is evaluated on the public server.
 func TestTargetingAllowlistOverridesRollout(t *testing.T) {
-	srv := newTestServer(t)
+	env := newTestEnv(t)
 	key := db.DefaultFlagKey
 
 	// 0% rollout, but "carol" is on the allowlist.
 	body, _ := json.Marshal(map[string]any{
 		"enabled": true, "rolloutPercentage": 0, "allowlist": []string{"carol"},
 	})
-	req, _ := http.NewRequest(http.MethodPut, srv.URL+"/api/flags/"+key, bytes.NewReader(body))
+	req, _ := http.NewRequest(http.MethodPut, env.flags.URL+"/api/flags/"+key, bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	if _, err := http.DefaultClient.Do(req); err != nil {
 		t.Fatalf("update request: %v", err)
 	}
 
-	if eval := evaluate(t, srv, key, "carol"); eval.Variant != "new" {
+	if eval := evaluate(t, env.counter.URL, key, "carol"); eval.Variant != "new" {
 		t.Errorf("allowlisted carol at 0%% should be new, got %q", eval.Variant)
 	}
-	if eval := evaluate(t, srv, key, "bob"); eval.Variant != "old" {
+	if eval := evaluate(t, env.counter.URL, key, "bob"); eval.Variant != "old" {
 		t.Errorf("non-targeted bob at 0%% should be old, got %q", eval.Variant)
 	}
 }
 
 // Audit log: a change is recorded, and restoring a past version re-applies it.
+// All on the admin flags server.
 func TestHistoryAndRestore(t *testing.T) {
-	srv := newTestServer(t)
+	env := newTestEnv(t)
 	key := db.DefaultFlagKey
 
 	// Seeded flag starts at 30%. Change it to 90%.
-	setFlag(t, srv, key, true, 90)
+	setFlag(t, env.flags.URL, key, true, 90)
 
 	// History should now contain that change (newest first).
 	var history []struct {
@@ -267,7 +250,7 @@ func TestHistoryAndRestore(t *testing.T) {
 			RolloutPercentage int `json:"rolloutPercentage"`
 		} `json:"snapshot"`
 	}
-	get, err := http.Get(srv.URL + "/api/flags/" + key + "/history")
+	get, err := http.Get(env.flags.URL + "/api/flags/" + key + "/history")
 	if err != nil {
 		t.Fatalf("history request: %v", err)
 	}
@@ -280,10 +263,10 @@ func TestHistoryAndRestore(t *testing.T) {
 	}
 
 	// Restore that 90% snapshot after moving to something else.
-	setFlag(t, srv, key, true, 10)
+	setFlag(t, env.flags.URL, key, true, 10)
 	restoreID := history[0].ID
 	body, _ := json.Marshal(map[string]int64{"version": restoreID})
-	res, err := http.Post(srv.URL+"/api/flags/"+key+"/restore", "application/json",
+	res, err := http.Post(env.flags.URL+"/api/flags/"+key+"/restore", "application/json",
 		bytes.NewReader(body))
 	if err != nil {
 		t.Fatalf("restore request: %v", err)
@@ -295,6 +278,65 @@ func TestHistoryAndRestore(t *testing.T) {
 	if restored.RolloutPercentage != 90 {
 		t.Errorf("after restore, rollout = %d%%, want 90%%", restored.RolloutPercentage)
 	}
+}
+
+// TestServerBoundaries is the whole point of splitting the app in two: the
+// PUBLIC counter server must not expose any way to read or change flag config or
+// to list every counter, and the ADMIN flags server must not expose
+// counter-mutation routes. These endpoints are simply absent from each mux, so a
+// request for one gets a 4xx — never a 2xx that does the work.
+func TestServerBoundaries(t *testing.T) {
+	env := newTestEnv(t)
+	key := db.DefaultFlagKey
+
+	// absent asserts the server did NOT serve the endpoint. Any 4xx is fine (404
+	// for a route that doesn't exist, 405 for a real path with the wrong method);
+	// a 2xx/3xx would mean it's reachable — the failure we're guarding against.
+	absent := func(what string, call func() (*http.Response, error)) {
+		t.Helper()
+		res, err := call()
+		if err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+		res.Body.Close()
+		if res.StatusCode < 400 || res.StatusCode >= 500 {
+			t.Errorf("%s should be unreachable, got %d", what, res.StatusCode)
+		}
+	}
+	GET := func(url string) func() (*http.Response, error) {
+		return func() (*http.Response, error) { return http.Get(url) }
+	}
+
+	// --- The PUBLIC counter server exposes no flag control plane. ---
+	absent("public PUT /api/flags", func() (*http.Response, error) {
+		body := bytes.NewBufferString(`{"enabled":true,"rolloutPercentage":100}`)
+		req, _ := http.NewRequest(http.MethodPut, env.counter.URL+"/api/flags/"+key, body)
+		req.Header.Set("Content-Type", "application/json")
+		return http.DefaultClient.Do(req)
+	})
+	absent("public GET flag config", GET(env.counter.URL+"/api/flags/"+key))
+	absent("public GET flag history", GET(env.counter.URL+"/api/flags/"+key+"/history"))
+	// Accepts POST /api/counters (sign in) but not a GET that enumerates everyone.
+	absent("public GET /api/counters (list)", GET(env.counter.URL+"/api/counters"))
+
+	// The forbidden PUT above must not have changed anything: the flag is still
+	// at its seeded 30%.
+	var f struct {
+		RolloutPercentage int `json:"rolloutPercentage"`
+	}
+	get, err := http.Get(env.flags.URL + "/api/flags/" + key)
+	if err != nil {
+		t.Fatalf("read flag: %v", err)
+	}
+	decode(t, get, &f)
+	if f.RolloutPercentage != 30 {
+		t.Errorf("public PUT must not mutate the flag: rollout is %d%%, want the seeded 30%%", f.RolloutPercentage)
+	}
+
+	// --- The ADMIN flags server exposes no counter-mutation routes. ---
+	absent("admin POST .../increment", func() (*http.Response, error) {
+		return http.Post(env.flags.URL+"/api/counters/steve/increment", "", nil)
+	})
 }
 
 // --- test helpers ---
@@ -313,9 +355,10 @@ type evalResponse struct {
 	Bucket  int    `json:"bucket"`
 }
 
-func evaluate(t *testing.T, srv *httptest.Server, key, user string) evalResponse {
+// evaluate hits the PUBLIC counter server's read-only flag evaluation.
+func evaluate(t *testing.T, counterURL, key, user string) evalResponse {
 	t.Helper()
-	res, err := http.Get(srv.URL + "/api/flags/" + key + "/evaluate?userId=" + user)
+	res, err := http.Get(counterURL + "/api/flags/" + key + "/evaluate?userId=" + user)
 	if err != nil {
 		t.Fatalf("evaluate request: %v", err)
 	}
@@ -324,10 +367,11 @@ func evaluate(t *testing.T, srv *httptest.Server, key, user string) evalResponse
 	return e
 }
 
-func setFlag(t *testing.T, srv *httptest.Server, key string, enabled bool, pct int) {
+// setFlag hits the ADMIN flags server to change a flag's config.
+func setFlag(t *testing.T, flagsURL, key string, enabled bool, pct int) {
 	t.Helper()
 	body, _ := json.Marshal(map[string]any{"enabled": enabled, "rolloutPercentage": pct})
-	req, _ := http.NewRequest(http.MethodPut, srv.URL+"/api/flags/"+key, bytes.NewReader(body))
+	req, _ := http.NewRequest(http.MethodPut, flagsURL+"/api/flags/"+key, bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {

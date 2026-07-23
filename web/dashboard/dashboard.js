@@ -48,11 +48,6 @@ async function loadAnalytics() {
   if (res.ok) renderAnalytics(await res.json());
 }
 
-async function loadExperiment() {
-  const res = await fetch(`${API}/api/flags/${FLAG_KEY}/experiment`);
-  if (res.ok) renderExperiment(await res.json());
-}
-
 async function loadHistory() {
   const res = await fetch(`${API}/api/flags/${FLAG_KEY}/history`);
   if (res.ok) renderHistory(await res.json());
@@ -81,31 +76,59 @@ function renderControls() {
 function renderGrid() {
   const grid = $("bucket-grid");
   grid.innerHTML = "";
-  // Map bucket -> user id for annotation.
+
+  // A bucket can hold MANY counters (100 buckets, unbounded users -> collisions),
+  // so map each bucket to the FULL list of ids, not just the last one.
   const byBucket = {};
-  users.forEach((u) => { byBucket[u.bucket] = u.id; });
+  users.forEach((u) => { (byBucket[u.bucket] ||= []).push(u.id); });
 
   for (let i = 0; i < 100; i++) {
     const cell = document.createElement("div");
-    const uid = byBucket[i];
-    // A targeted user's variant can differ from what their bucket alone implies,
-    // so light the cell by the FULL evaluation (targeting included).
-    const lit = uid !== undefined
-      ? variantFor(flag, uid) === "new"
+    const ids = byBucket[i] || [];
+
+    // The square represents this 1% bucket's rollout state. With a single known
+    // user we mirror their full evaluation (so allow/blocklist flips the square);
+    // with several we fall back to the plain rollout rule for the bucket.
+    const lit = ids.length === 1
+      ? variantFor(flag, ids[0]) === "new"
       : flag.enabled && i < flag.rolloutPercentage;
     cell.className = "bucket-cell" + (lit ? " on" : "");
-    if (uid !== undefined) {
+
+    if (ids.length > 0) {
       cell.classList.add("user");
-      const targeting = targetingFor(flag, uid);
-      if (targeting === "allowed") cell.classList.add("target-on");
-      if (targeting === "blocked") cell.classList.add("target-off");
-      cell.textContent = uid.slice(0, 2);
-      cell.title = `${uid} (bucket ${i})` + (targeting !== "rollout" ? ` — ${targeting} by targeting` : "");
-    } else {
-      cell.title = `bucket ${i}`;
+      // Targeting outline: green if anyone here is allowlisted, red if blocklisted.
+      if (ids.some((id) => targetingFor(flag, id) === "allowed")) cell.classList.add("target-on");
+      else if (ids.some((id) => targetingFor(flag, id) === "blocked")) cell.classList.add("target-off");
+      // Label: 2 letters for a lone counter, otherwise the number in the bucket.
+      cell.textContent = ids.length === 1 ? ids[0].slice(0, 2) : String(ids.length);
     }
+
+    // Rich hover content (full ids + each variant), shown by the custom tooltip.
+    cell.dataset.tip = tipFor(i, ids);
     grid.appendChild(cell);
   }
+}
+
+// tipFor builds the hover-tooltip HTML for one bucket: a heading plus one row per
+// counter in it (full id, its variant, and any targeting override). Counter ids
+// are constrained to [A-Za-z0-9_-] by the backend, so they're safe to inline.
+function tipFor(bucket, ids) {
+  const head = ids.length
+    ? `Bucket ${bucket} · ${ids.length} counter${ids.length > 1 ? "s" : ""}`
+    : `Bucket ${bucket} · no known counters`;
+
+  const MAX = 12; // keep the tooltip a sane height
+  const shown = ids.slice(0, MAX);
+  const rows = shown.map((id) => {
+    const v = variantFor(flag, id);
+    const t = targetingFor(flag, id);
+    const tag = t === "allowed" ? " · allowlist" : t === "blocked" ? " · blocklist" : "";
+    return `<span class="tip-row"><span class="tip-dot ${v}"></span>${id} — ${v}${tag}</span>`;
+  });
+  if (ids.length > MAX) {
+    rows.push(`<span class="tip-more">+ ${ids.length - MAX} more…</span>`);
+  }
+  return `<b>${head}</b>` + rows.join("");
 }
 
 function renderUsersTable() {
@@ -146,27 +169,6 @@ function renderAnalytics(a) {
       <td class="muted">${new Date(r.evaluatedAt).toLocaleTimeString()}</td>`;
     tbody.appendChild(tr);
   });
-}
-
-function pct(rate) {
-  return (rate * 100).toFixed(1) + "%";
-}
-
-function renderExperiment(r) {
-  $("ab-old-rate").textContent = r.old.exposed ? pct(r.old.rate) : "—";
-  $("ab-new-rate").textContent = r.new.exposed ? pct(r.new.rate) : "—";
-  $("ab-old-detail").textContent = `${r.old.converted} / ${r.old.exposed} conversions`;
-  $("ab-new-detail").textContent = `${r.new.converted} / ${r.new.exposed} conversions`;
-
-  const note = $("ab-note");
-  if (!r.totalEvents) {
-    note.className = "ab-verdict neutral";
-    note.textContent = "No events yet — generate some traffic to see the platform record exposures.";
-  } else {
-    note.className = "ab-verdict neutral";
-    note.innerHTML = `<b>${r.totalEvents.toLocaleString()}</b> events logged &amp; ready to export. ` +
-      `Whether the difference is <i>real</i> is the analytics team's call — not the platform's.`;
-  }
 }
 
 function renderHistory(entries) {
@@ -216,7 +218,40 @@ function renderFlagDependent() {
 
 // --- interactions ------------------------------------------------------------
 
+// A single floating tooltip for the bucket grid. We use event delegation on the
+// grid so it keeps working even though renderGrid() rebuilds the cells every 2s.
+function wireBucketTooltip() {
+  const grid = $("bucket-grid");
+  const tip = document.createElement("div");
+  tip.className = "bucket-tip";
+  document.body.appendChild(tip);
+
+  const place = (e) => {
+    const pad = 14;
+    const r = tip.getBoundingClientRect();
+    let x = e.clientX + pad;
+    let y = e.clientY + pad;
+    if (x + r.width > window.innerWidth) x = e.clientX - r.width - pad;
+    if (y + r.height > window.innerHeight) y = e.clientY - r.height - pad;
+    tip.style.left = x + "px";
+    tip.style.top = y + "px";
+  };
+
+  grid.addEventListener("mouseover", (e) => {
+    const cell = e.target.closest(".bucket-cell");
+    if (!cell) return;
+    tip.innerHTML = cell.dataset.tip || "";
+    tip.classList.add("show");
+    place(e);
+  });
+  grid.addEventListener("mousemove", (e) => {
+    if (tip.classList.contains("show")) place(e);
+  });
+  grid.addEventListener("mouseleave", () => tip.classList.remove("show"));
+}
+
 function wire() {
+  wireBucketTooltip();
   const slider = $("rollout-slider");
   // 'input' fires while dragging -> update UI live without hitting the server.
   slider.addEventListener("input", () => {
@@ -261,23 +296,6 @@ function wire() {
     renderFlagDependent();
     await saveFlag();
   });
-
-  $("sim-btn").addEventListener("click", async (e) => {
-    const btn = e.target;
-    btn.disabled = true;
-    btn.textContent = "Generating…";
-    const res = await fetch(`${API}/api/flags/${FLAG_KEY}/simulate`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ users: 400 }),
-    });
-    if (res.ok) {
-      renderExperiment(await res.json());
-      toast("Recorded 400 events");
-    }
-    btn.disabled = false;
-    btn.textContent = "📈 Generate 400 events";
-  });
 }
 
 // --- toast -------------------------------------------------------------------
@@ -299,7 +317,6 @@ async function boot() {
   await loadUsers();
   renderFlagDependent();
   await loadAnalytics();
-  await loadExperiment();
   await loadHistory();
 
   // Poll analytics + user list so the dashboard feels live during the demo.
@@ -308,7 +325,6 @@ async function boot() {
     renderUsersTable();
     renderGrid();
     await loadAnalytics();
-    await loadExperiment();
   }, 2000);
 }
 

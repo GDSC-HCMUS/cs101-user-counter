@@ -91,16 +91,6 @@ CREATE TABLE IF NOT EXISTS flag_evaluations (
   evaluated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_eval_flag ON flag_evaluations(flag_key);
-
--- One row per simulated user in an A/B experiment.
-CREATE TABLE IF NOT EXISTS experiment_events (
-  id        INTEGER PRIMARY KEY AUTOINCREMENT,
-  flag_key  TEXT NOT NULL,
-  variant   TEXT NOT NULL,
-  converted INTEGER NOT NULL DEFAULT 0,
-  ts        TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_exp_flag ON experiment_events(flag_key);
 `)
 	if err != nil {
 		return err

@@ -1,0 +1,106 @@
+name: Release tag
+
+# When a PR is merged into master (a push to master), work out the next semantic
+# version from the Conventional Commits since the last tag and push a new tag.
+#
+# Bump rules (https://www.conventionalcommits.org/en/v1.0.0/):
+#   * a commit with `BREAKING CHANGE` (footer) or a `!` after the type  -> MAJOR
+#   * any `feat:` commit                                                -> MINOR
+#   * any `fix:` commit                                                 -> PATCH
+#   * anything else (chore/docs/refactor/…)                             -> PATCH
+# The last case defaults to PATCH so that *every* merge produces a tag, as asked.
+#
+# The tag push uses the default GITHUB_TOKEN, which by design does NOT re-trigger
+# workflows — so this can't loop.
+on:
+  push:
+    branches: [master]
+
+permissions:
+  contents: write # needed to push the tag
+
+concurrency:
+  group: release-tag
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    name: Tag from Conventional Commits
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # full history + tags, so we can analyse commits
+
+      - name: Compute next version
+        id: version
+        run: |
+          set -euo pipefail
+
+          # Latest vX.Y.Z tag (highest version), or empty if none exist yet.
+          last_tag=$(git tag --list 'v*.*.*' --sort=-v:refname | head -n1)
+
+          if [ -z "$last_tag" ]; then
+            base="0.0.0"
+            range=""              # first release: analyse the whole history
+            echo "No existing tag — starting from v$base"
+          else
+            base="${last_tag#v}"
+            range="${last_tag}..HEAD"
+            echo "Last tag: $last_tag"
+            # Nothing new since the last tag? Then there's nothing to release.
+            if [ "$(git rev-list --count "$range")" = "0" ]; then
+              echo "No new commits since $last_tag — skipping."
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+
+          # The commit TYPE comes from each subject line (%s); BREAKING CHANGE is
+          # a body/footer marker (%B). Keeping them separate avoids a stray
+          # "feat:" inside a commit body being mistaken for a feature.
+          subjects=$(git log --format='%s' ${range})
+          bodies=$(git log --format='%B' ${range})
+
+          bump="patch" # default so every merge tags
+          if echo "$subjects" | grep -Eq '^[a-z]+(\([^)]+\))?!:' \
+             || echo "$bodies" | grep -Eq 'BREAKING[ -]CHANGE'; then
+            bump="major"
+          elif echo "$subjects" | grep -Eq '^feat(\([^)]+\))?:'; then
+            bump="minor"
+          elif echo "$subjects" | grep -Eq '^fix(\([^)]+\))?:'; then
+            bump="patch"
+          fi
+
+          IFS=. read -r MAJOR MINOR PATCH <<< "$base"
+          case "$bump" in
+            major) MAJOR=$((MAJOR + 1)); MINOR=0; PATCH=0 ;;
+            minor) MINOR=$((MINOR + 1)); PATCH=0 ;;
+            patch) PATCH=$((PATCH + 1)) ;;
+          esac
+          next="v${MAJOR}.${MINOR}.${PATCH}"
+
+          echo "Bump: $bump  ->  $next"
+          {
+            echo "skip=false"
+            echo "bump=$bump"
+            echo "next=$next"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Create and push tag
+        if: steps.version.outputs.skip == 'false'
+        run: |
+          set -euo pipefail
+          next="${{ steps.version.outputs.next }}"
+          bump="${{ steps.version.outputs.bump }}"
+
+          if git rev-parse "$next" >/dev/null 2>&1; then
+            echo "Tag $next already exists — nothing to do."
+            exit 0
+          fi
+
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$next" -m "Release $next ($bump bump from Conventional Commits)"
+          git push origin "$next"
+          echo "Pushed tag $next"

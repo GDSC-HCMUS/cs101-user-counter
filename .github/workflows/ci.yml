@@ -1,0 +1,110 @@
+name: CI
+
+# Runs on every push to a pull request targeting master (the "commit push in PR"
+# case), and can be triggered by hand. Two jobs run in parallel:
+#   * test  — the unit and integration test suites
+#   * smoke — builds BOTH servers, boots them, and hits real endpoints
+on:
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Unit & integration tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod # stay in lockstep with go.mod
+          cache: true
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: Unit tests
+        run: make test-unit
+
+      - name: Integration tests
+        run: make test-integration
+
+  smoke:
+    name: Build & run both servers
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build both binaries
+        run: make build
+
+      - name: Run both servers and smoke-test them
+        run: |
+          set -euo pipefail
+          DB="${RUNNER_TEMP}/ci.db"
+
+          # Start the public counter server, wait until it's ready, THEN start the
+          # admin flags server (serializes the initial migrate/seed on the shared
+          # SQLite file).
+          C=""; F=""
+          cleanup() { kill "$C" "$F" 2>/dev/null || true; }
+          trap cleanup EXIT
+
+          wait_for() {
+            for _ in $(seq 1 40); do
+              curl -fsS "$1" >/dev/null 2>&1 && return 0
+              sleep 0.5
+            done
+            echo "::error::timed out waiting for $1"; return 1
+          }
+
+          ./bin/counter-server -db "$DB" >counter.log 2>&1 &
+          C=$!
+          echo "Waiting for the public counter server (:8080)…"
+          wait_for http://localhost:8080/
+
+          ./bin/flags-server -db "$DB" >flags.log 2>&1 &
+          F=$!
+          echo "Waiting for the admin flags server (:8090)…"
+          wait_for http://localhost:8090/
+
+          echo "→ counter app root serves"
+          curl -fsS http://localhost:8080/ >/dev/null
+
+          echo "→ create + increment a counter"
+          curl -fsS -X POST -H 'Content-Type: application/json' \
+            -d '{"id":"ci"}' http://localhost:8080/api/counters >/dev/null
+          curl -fsS -X POST http://localhost:8080/api/counters/ci/increment >/dev/null
+
+          echo "→ read-only flag evaluation works"
+          curl -fsS "http://localhost:8080/api/flags/new-button-color/evaluate?userId=ci" \
+            | grep -q '"variant"'
+
+          echo "→ dashboard root serves on the admin server"
+          curl -fsS http://localhost:8090/ >/dev/null
+
+          echo "→ security boundary: the public server must NOT expose flag mutation"
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X PUT \
+            -H 'Content-Type: application/json' \
+            -d '{"enabled":true,"rolloutPercentage":100}' \
+            http://localhost:8080/api/flags/new-button-color)
+          if [ "$code" != "404" ]; then
+            echo "::error::public server exposed flag mutation (HTTP $code)"; exit 1
+          fi
+
+          echo "All smoke checks passed."
+
+      - name: Dump server logs on failure
+        if: failure()
+        run: |
+          echo "===== counter.log ====="; cat counter.log 2>/dev/null || true
+          echo "===== flags.log ====="; cat flags.log 2>/dev/null || true

@@ -1,5 +1,7 @@
-// Command server runs the User Counter backend: a JSON API over SQLite plus the
-// static frontend (counter app + feature-flag dashboard).
+// Command flags-server runs the ADMIN-ONLY feature-flag / experimentation
+// platform: the flag config / experiment / audit JSON API plus the dashboard.
+// Keep it on an internal network — anyone who can reach it can change the
+// rollout. End users only ever touch the separate counter-server.
 package main
 
 import (
@@ -16,9 +18,9 @@ import (
 )
 
 func main() {
-	addr := flag.String("addr", ":8080", "HTTP listen address")
+	addr := flag.String("addr", ":8090", "HTTP listen address")
 	dbPath := flag.String("db", "data/counters.db", "path to the SQLite database file")
-	webDir := flag.String("web", "web", "directory of static frontend files")
+	webDir := flag.String("web", "web/dashboard", "directory of static dashboard files")
 	flag.Parse()
 
 	if err := os.MkdirAll(filepath.Dir(*dbPath), 0o755); err != nil {
@@ -31,6 +33,7 @@ func main() {
 	}
 	defer database.Close()
 
+	// Each server ensures the schema so it can be deployed independently.
 	if err := appdb.Migrate(database); err != nil {
 		log.Fatalf("migrate: %v", err)
 	}
@@ -40,12 +43,12 @@ func main() {
 
 	printDemoUsers(database)
 
-	srv := api.NewServer(database, *webDir)
-	log.Printf("User Counter running:")
-	log.Printf("  Counter app  ->  http://localhost%s/", *addr)
-	log.Printf("  Dashboard    ->  http://localhost%s/dashboard.html", *addr)
+	srv := api.NewFlagsServer(database, *webDir)
+	log.Printf("Feature-flag dashboard (admin only) running:")
+	log.Printf("  Dashboard    ->  http://localhost%s/", *addr)
 	log.Printf("  API base     ->  http://localhost%s/api", *addr)
 	log.Printf("  Database     ->  %s", *dbPath)
+	log.Printf("  This is the INTERNAL control plane — keep it off the public internet.")
 	if err := http.ListenAndServe(*addr, srv); err != nil {
 		log.Fatal(err)
 	}

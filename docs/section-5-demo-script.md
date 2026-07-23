@@ -27,17 +27,21 @@ side.
 ## Before you start
 
 ```bash
-make reset      # fresh database (flag ON at 30%, 10 demo users seeded)
-make run        # starts http://localhost:8080
+make reset        # fresh database (flag ON at 30%, 10 demo users seeded)
+make run-counter  # terminal 1 → public counter app  http://localhost:8080
+make run-flags    # terminal 2 → admin dashboard      http://localhost:8090
 ```
 
-Open two browser tabs:
+The app is **two separate servers** sharing one database: the public counter app
+(:8080) and the admin-only dashboard (:8090). Open two browser tabs:
 
 - **Tab A — Counter app:** http://localhost:8080/ — what a real user sees. It
   opens on a **sign-in screen**; you'll type a username in Act 1. The username
   becomes that user's counter id *and* their feature-flag bucket.
-- **Tab B — Dashboard:** http://localhost:8080/dashboard.html — the admin /
-  experimentation view. It is *not* linked from the counter app on purpose.
+- **Tab B — Dashboard:** http://localhost:8090/ — the admin /
+  experimentation view. It runs on a *separate server*: the public :8080 server
+  has no flag-config endpoints and won't even serve this page, so a real user
+  can't reach the rollout config.
 
 > The counter app remembers your name in the browser, so a **reload keeps you
 > signed in** — that's what lets us reload and watch a grey button turn red.
@@ -201,7 +205,8 @@ trust."*
   The frontend caches JS.
 - **Stuck as the wrong user, or on the sign-in screen:** click **Use a different
   name** to reset. (The app remembers your last name in the browser.)
-- **Dashboard numbers look off:** run `make reset`, restart `make run`. Fresh DB.
+- **Dashboard numbers look off:** run `make reset`, restart both servers
+  (`make run-counter`, `make run-flags`). Fresh DB.
 - **A user isn't flipping when expected:** re-check its bucket with
   `make buckets`. At P%, ON means `bucket < P`.
 - **Want a clean analytics panel:** `make reset` clears all evaluation history.
