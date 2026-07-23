@@ -1,163 +1,152 @@
 // app.js — the User Counter frontend.
 //
-// Flow: pick a user (counter id) -> the app fetches that counter's value AND
-// asks the backend which feature-flag variant the user gets. The variant only
-// changes the Increment button's COLOR; the counter itself works the same.
+// Flow:
+//   1. Sign in with a username -> we create that counter (or reuse it if it
+//      already exists), and remember it so a page reload keeps you signed in.
+//   2. Increment your counter. A feature flag decides the button's COLOR:
+//      grey (old experience) or red (new experience). The counter itself
+//      behaves identically either way.
+//   3. Reload the page after the team changes the rollout to watch grey -> red.
+//
+// The variant is decided by the BACKEND (GET .../evaluate), so the page always
+// shows exactly what the server would serve a real user.
 
 const FLAG_KEY = "new-button-color";
 const API = ""; // same origin
-
-let currentUser = localStorage.getItem("uc_user") || "steve";
-let flag = { key: FLAG_KEY, enabled: true, rolloutPercentage: 30 };
-
 const $ = (id) => document.getElementById(id);
 
-// --- API calls ---------------------------------------------------------------
+let currentUser = localStorage.getItem("uc_user") || "";
 
-async function api(path, opts) {
-  const res = await fetch(API + path, opts);
-  return res;
-}
-
-async function ensureCounter(id) {
-  const res = await api(`/api/counters/${encodeURIComponent(id)}`);
-  if (res.status === 404) {
-    await api(`/api/counters`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id }),
-    });
-  }
-}
+// --- API ---------------------------------------------------------------------
 
 async function getCounter(id) {
-  const res = await api(`/api/counters/${encodeURIComponent(id)}`);
+  const res = await fetch(`${API}/api/counters/${encodeURIComponent(id)}`);
   if (!res.ok) return null;
   return res.json();
 }
 
-async function getFlag() {
-  const res = await api(`/api/flags/${FLAG_KEY}`);
-  if (res.ok) flag = await res.json();
-  return flag;
-}
-
 async function evaluate(id) {
-  const res = await api(`/api/flags/${FLAG_KEY}/evaluate?userId=${encodeURIComponent(id)}`);
+  const res = await fetch(`${API}/api/flags/${FLAG_KEY}/evaluate?userId=${encodeURIComponent(id)}`);
   return res.json();
 }
 
-// --- rendering ---------------------------------------------------------------
+// Create the counter, or reuse it if the id is already taken. The backend
+// returns 201 (created), 409 (already exists) or 400 (invalid id).
+async function signIn(id) {
+  const res = await fetch(`${API}/api/counters`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id }),
+  });
+  if (res.status === 201 || res.status === 409) return { ok: true };
+  if (res.status === 400) {
+    return { ok: false, error: "Only letters, digits, “_” and “-” (max 64 characters)." };
+  }
+  return { ok: false, error: "Something went wrong — please try again." };
+}
 
+// --- screens -----------------------------------------------------------------
+
+function showScreen(which) {
+  $("screen-signin").classList.toggle("active", which === "signin");
+  $("screen-counter").classList.toggle("active", which === "counter");
+}
+
+// --- counter screen ----------------------------------------------------------
+
+// Fetch the current value AND the feature-flag variant, then paint the screen.
 async function refresh() {
-  await getFlag();
-  const [counter, evalResult] = await Promise.all([getCounter(currentUser), evaluate(currentUser)]);
+  const [counter, evalResult] = await Promise.all([
+    getCounter(currentUser),
+    evaluate(currentUser),
+  ]);
 
   $("user-name").textContent = currentUser;
   $("user-bucket").textContent = `bucket ${evalResult.bucket}`;
-  $("counter-value").textContent = counter ? counter.value : "—";
+  $("counter-value").textContent = counter ? counter.value : "0";
 
   const btn = $("btn-increment");
   const banner = $("variant-banner");
   if (evalResult.variant === "new") {
     btn.className = "btn-increment variant-new";
     banner.className = "variant-banner new";
-    banner.innerHTML = `✨ You're in the <b>NEW</b> experience &middot; bucket ${evalResult.bucket} &lt; rollout ${flag.rolloutPercentage}%`;
+    banner.innerHTML = `🔴 You're in the <b>NEW</b> experience — the red button.`;
   } else {
     btn.className = "btn-increment variant-old";
     banner.className = "variant-banner";
-    const why = flag.enabled
-      ? `bucket ${evalResult.bucket} &ge; rollout ${flag.rolloutPercentage}%`
-      : `feature turned off for everyone`;
-    banner.innerHTML = `Classic experience &middot; ${why}`;
+    banner.innerHTML = `⚪ Classic experience — the grey button.`;
   }
-
-  renderUserList();
-}
-
-function renderUserList() {
-  const list = $("user-list");
-  list.innerHTML = "";
-  DEMO_USERS.forEach((u) => {
-    const b = document.createElement("button");
-    const variant = variantFor(flag, u);
-    b.className = "user-btn" + (u === currentUser ? " active" : "");
-    b.innerHTML = `<span class="dot ${variant}"></span> ${u}`;
-    b.onclick = () => selectUser(u);
-    list.appendChild(b);
-  });
-}
-
-// --- actions -----------------------------------------------------------------
-
-async function selectUser(id) {
-  currentUser = id;
-  localStorage.setItem("uc_user", id);
-  await ensureCounter(id);
-  await refresh();
 }
 
 async function increment() {
-  const res = await api(`/api/counters/${encodeURIComponent(currentUser)}/increment`, { method: "POST" });
+  const res = await fetch(`${API}/api/counters/${encodeURIComponent(currentUser)}/increment`, {
+    method: "POST",
+  });
   if (res.ok) {
     const c = await res.json();
     $("counter-value").textContent = c.value;
   }
 }
 
-async function deleteCounter() {
-  await api(`/api/counters/${encodeURIComponent(currentUser)}`, { method: "DELETE" });
-  // Recreate a fresh counter with the same id so the app stays usable in the demo.
-  await api(`/api/counters`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ id: currentUser }),
-  });
-  toast(`Deleted "${currentUser}" — started a fresh counter at 0`);
-  await refresh();
-}
-
-async function newRandomUser() {
-  const res = await api(`/api/counters`, { method: "POST" });
-  if (res.ok) {
-    const c = await res.json();
-    if (!DEMO_USERS.includes(c.id)) DEMO_USERS.push(c.id);
-    await selectUser(c.id);
-    toast(`Created new user ${c.id}`);
-  }
-}
-
-// --- toast -------------------------------------------------------------------
-
-let toastTimer;
-function toast(msg) {
-  const t = $("toast");
-  t.textContent = msg;
-  t.classList.add("show");
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove("show"), 2200);
+function signOut() {
+  localStorage.removeItem("uc_user");
+  currentUser = "";
+  $("signin-input").value = "";
+  $("signin-error").textContent = "";
+  showScreen("signin");
+  $("signin-input").focus();
 }
 
 // --- boot --------------------------------------------------------------------
 
-// The demo users the backend seeds. We also fetch the live list so any extra
-// counters created during the demo show up too.
-let DEMO_USERS = ["steve", "amy", "quinn", "chris", "wendy", "ivan", "sam", "bob", "uma", "carol"];
+function wireSignIn() {
+  $("signin-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const id = $("signin-input").value.trim();
+    const errEl = $("signin-error");
+    if (!id) {
+      errEl.textContent = "Please enter a username.";
+      return;
+    }
+    errEl.textContent = "";
+
+    const btn = $("signin-btn");
+    btn.disabled = true;
+    const { ok, error } = await signIn(id);
+    btn.disabled = false;
+    if (!ok) {
+      errEl.textContent = error;
+      return;
+    }
+
+    currentUser = id;
+    localStorage.setItem("uc_user", id);
+    showScreen("counter");
+    await refresh();
+  });
+}
 
 async function boot() {
+  wireSignIn();
   $("btn-increment").onclick = increment;
-  $("btn-refresh").onclick = refresh;
-  $("btn-delete").onclick = deleteCounter;
-  $("btn-new-user").onclick = newRandomUser;
+  $("btn-refresh").onclick = () => location.reload();
+  $("btn-signout").onclick = signOut;
 
-  // Merge in whatever counters already exist on the server.
-  const res = await api(`/api/counters`);
-  if (res.ok) {
-    const all = await res.json();
-    all.forEach((c) => { if (!DEMO_USERS.includes(c.id)) DEMO_USERS.push(c.id); });
+  if (currentUser) {
+    // Ensure the counter still exists (it may have been wiped by `make reset`).
+    const { ok } = await signIn(currentUser);
+    if (ok) {
+      showScreen("counter");
+      await refresh();
+      return;
+    }
+    // Stored name is somehow invalid now — fall back to the sign-in screen.
+    signOut();
+    return;
   }
 
-  await selectUser(currentUser);
+  showScreen("signin");
+  $("signin-input").focus();
 }
 
 boot();

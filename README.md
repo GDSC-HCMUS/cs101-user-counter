@@ -30,15 +30,20 @@ color for a rolling percentage of users.
 make run          # or: go run ./cmd/server
 
 # 2. open the two pages
-#    Counter app  ->  http://localhost:8080/
-#    Dashboard    ->  http://localhost:8080/dashboard.html
+#    Counter app  ->  http://localhost:8080/                (what real users see)
+#    Dashboard    ->  http://localhost:8080/dashboard.html  (admin / experimentation view)
 ```
 
 The server seeds 10 demo users and a feature flag (ON at 30%) on first run.
 
+> The **counter app** is what a real user sees: they sign in with a username,
+> which becomes their counter id (and their feature-flag bucket). The
+> **dashboard** is the admin / experimentation view — it is intentionally *not*
+> linked from the counter app, so ordinary users can't reach the rollout config.
+
 ```bash
 make test          # run every test
-make test-unit         # just the UNIT tests   (feature-flag logic)
+make test-unit         # just the UNIT tests   (id validation + feature-flag logic)
 make test-integration  # just the INTEGRATION tests (API + real SQLite)
 make loadtest          # k6 LOAD test (server must be running)
 make buckets           # print each demo user's flag bucket
@@ -51,15 +56,16 @@ make reset             # wipe the local DB for a fresh demo
 
 | Method | What it checks | In this repo | Run it |
 |---|---|---|---|
-| **Unit** | one pure function, in isolation, no I/O | [`internal/flags/flags_test.go`](internal/flags/flags_test.go) — tests `flags.Evaluate`: determinism, sticky-rollout, 0%/100% edges, distribution | `make test-unit` |
+| **Unit** | one pure function, in isolation, no I/O | [`internal/counter/counter_test.go`](internal/counter/counter_test.go) — tests `counter.ValidateID`, the pure id-validation logic (plus [`internal/flags/flags_test.go`](internal/flags/flags_test.go) for the flag logic: determinism, sticky-rollout, edges) | `make test-unit` |
 | **Integration** | many real parts together (HTTP + handlers + DB) | [`internal/api/api_test.go`](internal/api/api_test.go) — drives the real API against a real SQLite database | `make test-integration` |
 | **Load** | speed & reliability under many concurrent users | [`loadtest/counter_load.js`](loadtest/counter_load.js) — k6 ramps virtual users, asserts latency/error thresholds | `make loadtest` |
 
-> **Why unit-test the flag logic but integration-test the counters?**
-> Feature-flag evaluation is *pure computation* — perfect for exhaustive, fast
-> unit tests. Counter endpoints are *mostly database I/O* — there's little pure
-> logic to isolate, so we verify them where it matters: as real HTTP calls
-> hitting a real database. Matching the test type to the code is the lesson.
+> **The lesson: match the test type to the code.**
+> *Pure logic* — validating a counter id (`counter.ValidateID`) or evaluating a
+> feature flag (`flags.Evaluate`) — is perfect for exhaustive, fast **unit
+> tests**. The *database I/O* around it (create / increment / delete) has little
+> pure logic to isolate, so we verify it where it matters: as real HTTP calls
+> hitting a real database — **integration tests**.
 
 Full teaching notes: **[docs/section-4-testing-and-feature-flags.md](docs/section-4-testing-and-feature-flags.md)**
 
@@ -67,8 +73,8 @@ Full teaching notes: **[docs/section-4-testing-and-feature-flags.md](docs/sectio
 
 ## The feature flag (Section 5 live demo)
 
-The flag `new-button-color` decides whether a user sees the new (gradient) or
-old (plain) Increment button. It uses **deterministic sticky bucketing**:
+The flag `new-button-color` decides whether a user sees the new (**red**) or
+old (**grey**) Increment button. It uses **deterministic sticky bucketing**:
 
 1. Each user id is hashed to a fixed **bucket** in `0–99`.
 2. The feature is **ON** when `bucket < rolloutPercentage`.
@@ -101,7 +107,8 @@ cmd/
   server/        main.go        – wires DB + API + static files, starts server
   buckets/       main.go        – CLI: print each user's flag bucket
 internal/
-  counter/       counter.go     – Counter type + SQLite store (CRUD)
+  counter/       counter.go     – Counter type + ValidateID + SQLite store (CRUD)
+                 counter_test.go – ★ UNIT TESTS (pure id validation)
   flags/         bucket.go      – deterministic hashing → bucket 0..99
                  flags.go       – Evaluate(): PURE flag logic + targeting (unit-tested)
                  store.go       – flag config + evaluation logging + analytics
@@ -126,7 +133,7 @@ docs/            section-4-testing-and-feature-flags.md
 
 | Method & path | Purpose |
 |---|---|
-| `POST /api/counters` | create a counter (`{"id":"alice"}` optional) |
+| `POST /api/counters` | create a counter (`{"id":"alice"}` optional; invalid id → 400) |
 | `GET /api/counters` | list all counters |
 | `GET /api/counters/{id}` | read one counter |
 | `POST /api/counters/{id}/increment` | +1 |

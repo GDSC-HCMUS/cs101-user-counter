@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/base32"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 )
@@ -14,6 +15,13 @@ var ErrNotFound = errors.New("counter not found")
 
 // ErrExists is returned when creating a counter whose id is already taken.
 var ErrExists = errors.New("counter already exists")
+
+// ErrInvalidID is returned when a user-supplied counter id fails ValidateID.
+var ErrInvalidID = errors.New("invalid counter id")
+
+// MaxIDLen bounds how long a counter id may be. Longer than this is almost
+// always a mistake (or abuse), so we reject it before touching the database.
+const MaxIDLen = 64
 
 // Counter is a single named tally.
 type Counter struct {
@@ -30,10 +38,39 @@ func NewID() string {
 	return "u_" + strings.ToLower(enc)
 }
 
+// ValidateID checks a user-supplied counter id WITHOUT touching the database.
+// This is the kind of small, PURE function unit tests love: a string goes in,
+// an error (or nil) comes out, and the same input always gives the same answer.
+//
+// Rules: 1..MaxIDLen characters, each a letter, digit, '_' or '-'. No spaces,
+// no punctuation, no emoji -- that keeps ids URL-safe and easy to type.
+func ValidateID(id string) error {
+	if id == "" {
+		return fmt.Errorf("%w: id is empty", ErrInvalidID)
+	}
+	if len(id) > MaxIDLen {
+		return fmt.Errorf("%w: id is longer than %d characters", ErrInvalidID, MaxIDLen)
+	}
+	for _, r := range id {
+		if !isIDChar(r) {
+			return fmt.Errorf("%w: %q is not allowed (use letters, digits, '_' or '-')", ErrInvalidID, r)
+		}
+	}
+	return nil
+}
+
+// isIDChar reports whether r is allowed in a counter id.
+func isIDChar(r rune) bool {
+	return r >= 'a' && r <= 'z' ||
+		r >= 'A' && r <= 'Z' ||
+		r >= '0' && r <= '9' ||
+		r == '_' || r == '-'
+}
+
 // Store persists counters in SQLite. Notice how thin these methods are: they
-// are almost pure database I/O. That is exactly why we cover counters with
-// INTEGRATION tests (real HTTP + real DB) rather than unit tests -- there is
-// very little pure "logic" here to isolate.
+// are almost pure database I/O, which is why we cover them with INTEGRATION
+// tests (real HTTP + real DB). The pure logic that IS worth a fast unit test --
+// checking a user-supplied id -- lives in ValidateID above, not in here.
 type Store struct {
 	db *sql.DB
 }

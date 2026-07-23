@@ -9,8 +9,7 @@
   --text-dim: #666a7b;
   --brand: #4f46e5;
   --brand-dim: #6366f1;
-  --new-a: #7c3aed;
-  --new-b: #ec4899;
+  --new: #dc2626;
   --old: #475569;
   --on: #22c55e;
   --off: #cbd5e1;
@@ -88,7 +87,7 @@ a:hover { text-decoration: underline; }
   color: var(--text-dim);
   border: 1px solid var(--border);
 }
-.badge.new { background: linear-gradient(90deg, var(--new-a), var(--new-b)); color: #fff; border: none; }
+.badge.new { background: var(--new); color: #fff; border: none; }
 .badge.old { background: var(--surface-2); color: var(--text-dim); }
 
 button {

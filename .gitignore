@@ -7,3 +7,6 @@
 # OS / editor cruft
 .DS_Store
 *.swp
+
+# tool caches
+/.serena/

@@ -1,0 +1,44 @@
+<mxfile host="app.diagrams.net" type="device">
+  <diagram name="User Counter architecture" id="usercounter-arch">
+    <mxGraphModel dx="1050" dy="640" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1100" pageHeight="500" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <mxCell id="title" value="User Counter — one system, four layers" style="text;html=1;fontSize=20;fontStyle=1;fontColor=#202124;align=left;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="60" y="40" width="620" height="40" as="geometry" />
+        </mxCell>
+
+        <mxCell id="user" value="&lt;b&gt;User&lt;/b&gt;&lt;br&gt;&lt;font color=&quot;#5f6368&quot;&gt;a person&lt;/font&gt;&lt;br&gt;&lt;br&gt;Signs in with a username,&lt;br&gt;clicks Increment" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E8F0FE;strokeColor=#4285F4;strokeWidth=2;fontColor=#202124;fontSize=13;verticalAlign=top;spacingTop=12;spacing=8;" vertex="1" parent="1">
+          <mxGeometry x="60" y="150" width="200" height="130" as="geometry" />
+        </mxCell>
+
+        <mxCell id="fe" value="&lt;b&gt;Frontend&lt;/b&gt;&lt;br&gt;&lt;font color=&quot;#5f6368&quot;&gt;web/ · vanilla JS&lt;/font&gt;&lt;br&gt;&lt;br&gt;Renders the counter&lt;br&gt;and the flagged button" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E6F4EA;strokeColor=#0F9D58;strokeWidth=2;fontColor=#202124;fontSize=13;verticalAlign=top;spacingTop=12;spacing=8;" vertex="1" parent="1">
+          <mxGeometry x="340" y="150" width="200" height="130" as="geometry" />
+        </mxCell>
+
+        <mxCell id="api" value="&lt;b&gt;Backend API&lt;/b&gt;&lt;br&gt;&lt;font color=&quot;#5f6368&quot;&gt;Go · net/http&lt;/font&gt;&lt;br&gt;&lt;br&gt;CRUD + feature-flag&lt;br&gt;evaluation" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FEF7E0;strokeColor=#F9AB00;strokeWidth=2;fontColor=#202124;fontSize=13;verticalAlign=top;spacingTop=12;spacing=8;" vertex="1" parent="1">
+          <mxGeometry x="620" y="150" width="200" height="130" as="geometry" />
+        </mxCell>
+
+        <mxCell id="db" value="&lt;b&gt;Database&lt;/b&gt;&lt;br&gt;&lt;font color=&quot;#5f6368&quot;&gt;SQLite (file)&lt;/font&gt;&lt;br&gt;&lt;br&gt;Stores counters&lt;br&gt;and flag config" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FCE8E6;strokeColor=#EA4335;strokeWidth=2;fontColor=#202124;fontSize=13;verticalAlign=top;spacingTop=12;spacing=8;" vertex="1" parent="1">
+          <mxGeometry x="900" y="150" width="200" height="130" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e1" value="uses" style="endArrow=classic;html=1;strokeColor=#5F6368;strokeWidth=2;fontColor=#5F6368;fontSize=12;" edge="1" parent="1" source="user" target="fe">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e2" value="HTTP / JSON" style="endArrow=classic;startArrow=classic;html=1;strokeColor=#5F6368;strokeWidth=2;fontColor=#5F6368;fontSize=12;" edge="1" parent="1" source="fe" target="api">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e3" value="SQL" style="endArrow=classic;startArrow=classic;html=1;strokeColor=#5F6368;strokeWidth=2;fontColor=#5F6368;fontSize=12;" edge="1" parent="1" source="api" target="db">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="cap" value="Every layer is a place a bug can hide — and a place a test can live." style="text;html=1;fontSize=13;fontColor=#5f6368;align=left;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="60" y="300" width="700" height="30" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

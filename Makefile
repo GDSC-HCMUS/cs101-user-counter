@@ -13,8 +13,8 @@ run: ## Start the server (http://localhost:8080)
 test: ## Run ALL tests (unit + integration)
 	go test ./...
 
-test-unit: ## Run only the UNIT tests (feature-flag logic)
-	go test ./internal/flags/ -v
+test-unit: ## Run only the UNIT tests (id validation + feature-flag logic)
+	go test ./internal/counter/ ./internal/flags/ -v
 
 test-integration: ## Run only the INTEGRATION tests (API + real SQLite)
 	go test ./internal/api/ -v

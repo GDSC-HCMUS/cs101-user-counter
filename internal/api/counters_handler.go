@@ -19,7 +19,11 @@ func (s *Server) handleCreateCounter(w http.ResponseWriter, r *http.Request) {
 
 	id := body.ID
 	if id == "" {
-		id = counter.NewID()
+		id = counter.NewID() // generated ids are always valid, so no need to check
+	} else if err := counter.ValidateID(id); err != nil {
+		// A user-supplied id runs through the same PURE validation we unit-test.
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
 	}
 
 	c, err := s.counters.Create(id)

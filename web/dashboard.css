@@ -40,7 +40,7 @@ input[type="range"] { width: 100%; accent-color: var(--brand); height: 28px; }
   position: relative;
   transition: background 0.15s ease;
 }
-.bucket-cell.on { background: linear-gradient(135deg, var(--new-a), var(--new-b)); }
+.bucket-cell.on { background: var(--new); }
 .bucket-cell.user { color: #fff; outline: 2px solid var(--text); outline-offset: -2px; }
 .bucket-cell.user:not(.on) { color: var(--text); }
 
@@ -56,7 +56,7 @@ input[type="range"] { width: 100%; accent-color: var(--brand); height: 28px; }
 
 /* --- proportion bar --- */
 .prop-bar { display: flex; height: 26px; border-radius: 8px; overflow: hidden; margin: 14px 0 6px; background: var(--surface-2); }
-.prop-bar .seg-new { background: linear-gradient(90deg, var(--new-a), var(--new-b)); }
+.prop-bar .seg-new { background: var(--new); }
 .prop-bar .seg-old { background: var(--old); }
 .prop-bar .seg { display: flex; align-items: center; justify-content: center; color: #fff; font-size: 0.75rem; font-weight: 700; min-width: 0; transition: width 0.3s ease; }
 
@@ -78,8 +78,8 @@ input[type="range"] { width: 100%; accent-color: var(--brand); height: 28px; }
 }
 .ab-verdict.neutral { background: var(--surface-2); color: var(--text-dim); border: 1px solid var(--border); }
 .ab-verdict.win {
-  background: linear-gradient(90deg, rgba(124, 58, 237, 0.15), rgba(236, 72, 153, 0.15));
-  border: 1px solid rgba(124, 58, 237, 0.4); color: var(--text);
+  background: rgba(220, 38, 38, 0.12);
+  border: 1px solid rgba(220, 38, 38, 0.4); color: var(--text);
 }
 .ab-verdict.inconclusive { background: rgba(234, 179, 8, 0.12); border: 1px solid rgba(234, 179, 8, 0.4); color: var(--text); }
 

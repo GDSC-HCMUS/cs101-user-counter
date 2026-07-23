@@ -50,41 +50,78 @@ isolation — no database, no network, no clock, no randomness.
 **Why isolate?** If it breaks, you know *exactly* where. And with no I/O it runs
 in milliseconds, so you can have thousands of them.
 
-**What we unit-test:** `flags.Evaluate(flag, userId)` — the pure function that
-decides which button variant a user gets. It's a perfect unit-test target
-because the same inputs always give the same output.
+**What we unit-test:** `counter.ValidateID(id)` — the pure function that decides
+whether a user-supplied counter id is allowed, *before* we ever touch the
+database. A string goes in; an error (or `nil`) comes out. Same input, same
+answer, every time — the hallmark of a unit-testable function.
 
 ```go
-// internal/flags/flags.go  (simplified)
-func Evaluate(f Flag, userID string) Evaluation {
-    if !f.Enabled {                      // kill switch → everyone "old"
-        return old(...)
+// internal/counter/counter.go  (simplified)
+const MaxIDLen = 64
+
+func ValidateID(id string) error {
+    if id == "" {
+        return fmt.Errorf("%w: id is empty", ErrInvalidID)
     }
-    bucket := BucketFor(f.Key, userID)   // stable 0..99 for this user
-    if bucket < f.RolloutPercentage {    // below the line → "new"
-        return new(...)
+    if len(id) > MaxIDLen {
+        return fmt.Errorf("%w: id is too long", ErrInvalidID)
     }
-    return old(...)
+    for _, r := range id {              // only letters, digits, '_' and '-'
+        if !isIDChar(r) {
+            return fmt.Errorf("%w: %q not allowed", ErrInvalidID, r)
+        }
+    }
+    return nil
 }
 ```
 
-The unit tests (`internal/flags/flags_test.go`) check properties, not just one
-case:
+This is *pure logic* even though it lives in our mostly-I/O counter service —
+and that's the point: **find the pure logic and unit-test it, wherever it
+lives.** The database CRUD around it (create / increment / delete) we cover with
+integration tests instead.
 
-- **Deterministic** — same user + same config ⇒ same answer, 1000× in a row.
-  *(Without this a user's button could flicker on every click.)*
-- **Kill switch** — disabled ⇒ everyone gets "old", regardless of percentage.
-- **Edges** — 0% ⇒ nobody, 100% ⇒ everybody.
-- **Sticky rollout** — as the percentage rises 0→100, a user who turned "new"
-  never flips back. *(This is the property that makes ramping up safe.)*
-- **Distribution** — at N%, roughly N% of 10,000 users are enabled.
+The unit tests (`internal/counter/counter_test.go`) use a **table** to cover
+many cases in one place — the happy paths *and* the edges, which is where bugs
+hide:
 
-```bash
-make test-unit      # go test ./internal/flags/ -v
+| id | allowed? | why |
+|---|---|---|
+| `alice`, `user42`, `team_a-01` | ✅ | letters / digits / `_` / `-` |
+| `""` (empty) | ❌ | nothing to store |
+| `alice smith` | ❌ | spaces aren't URL-safe |
+| `a/b`, `cool😎` | ❌ | illegal characters |
+| 65-character string | ❌ | over `MaxIDLen` |
+
+```go
+tests := []struct {
+    id      string
+    wantErr bool
+}{
+    {"alice", false},
+    {"", true},
+    {"alice smith", true},
+    {strings.Repeat("a", MaxIDLen+1), true},
+}
+// one loop asserts ValidateID(tc.id) matches tc.wantErr for every row
 ```
 
+We also lock down an **invariant**: every id `NewID()` generates must pass
+`ValidateID` — otherwise creating a counter with no custom id would fail. One
+tiny test guards against that whole class of bug.
+
+```bash
+make test-unit      # go test ./internal/counter/ ./internal/flags/ -v
+```
+
+> **The same technique, applied wider.** The feature-flag logic
+> (`flags.Evaluate`) is *also* a pure function, so it earns an even richer
+> unit-test suite — determinism, the **sticky** rollout property, the kill
+> switch, targeting order. Those are the guarantees we'll lean on live in
+> Section 5. Same tool, bigger payoff.
+
 **Takeaway for students:** *pure functions are a gift — they're trivial to test
-exhaustively. Push your important logic into pure functions.*
+exhaustively. Push your important logic into pure functions, then unit-test them
+hard.*
 
 ---
 
@@ -116,12 +153,18 @@ func TestCounterLifecycle(t *testing.T) {
 Note `newTestServer` spins up a brand-new database per test (`t.TempDir()`), so
 tests are **isolated** and repeatable — a key habit.
 
+We also check the **seam** between the two sections: creating a counter with an
+illegal id (`{"id":"has a space"}`) must return **400**. The *rule* ("is this id
+valid?") is proven by the unit tests; the *wiring* ("does the endpoint actually
+call that rule and turn a failure into a 400?") is proven here. Neither test
+alone is enough.
+
 ```bash
 make test-integration    # go test ./internal/api/ -v
 ```
 
 **Takeaway:** *unit tests prove the logic; integration tests prove the wiring.
-Test error paths (the 404!) as carefully as the happy path.*
+Test error paths (the 404, the 400!) as carefully as the happy path.*
 
 ---
 

@@ -33,8 +33,15 @@ make run        # starts http://localhost:8080
 
 Open two browser tabs:
 
-- **Tab A — Counter app:** http://localhost:8080/
-- **Tab B — Dashboard:** http://localhost:8080/dashboard.html
+- **Tab A — Counter app:** http://localhost:8080/ — what a real user sees. It
+  opens on a **sign-in screen**; you'll type a username in Act 1. The username
+  becomes that user's counter id *and* their feature-flag bucket.
+- **Tab B — Dashboard:** http://localhost:8080/dashboard.html — the admin /
+  experimentation view. It is *not* linked from the counter app on purpose.
+
+> The counter app remembers your name in the browser, so a **reload keeps you
+> signed in** — that's what lets us reload and watch a grey button turn red.
+> **Use a different name** (top-right) starts over as someone else.
 
 Keep this cheat-sheet of demo users and their fixed buckets visible (run
 `make buckets` to reprint):
@@ -60,20 +67,21 @@ Keep this cheat-sheet of demo users and their fixed buckets visible (run
 
 **In Tab A (Counter app):**
 
-1. It opens as **steve** (bucket 7). The Increment button is a **purple→pink
-   gradient** and the banner says *"You're in the NEW experience."*
-2. Click **Increment** a few times — the counter works normally. *(The flag only
-   changes the button's color, not what it does.)*
-3. In **Switch user**, click **chris** (bucket 35). The button turns **plain
-   gray** — chris is in the *old* experience at 30%.
-4. Click a couple more users to show the split: **amy** (new), **bob** (old).
-   Point out the little colored dot on each user button — that's their current
-   variant, computed live.
+1. On the sign-in screen, type **steve** and hit **Start**. *(This creates
+   steve's counter — or reuses it if it already exists.)*
+2. steve (bucket 7) opens with a **red Increment button** and the banner
+   *"You're in the NEW experience."* Click **Increment** a few times — the
+   counter works normally. *(The flag only changes the button's color, not what
+   it does.)*
+3. Click **Use a different name** (top-right) and sign in as **chris** (bucket
+   35). Same app, same page — but the button is now **plain grey**. chris is in
+   the *old* experience at 30%. *"The flag alone decides the color, per user."*
 
-**In Tab B (Dashboard):** show the **bucket grid** — the first **30** squares are
-lit. *"Each square is 1% of users. 30 lit = 30% rollout. The outlined squares are
-our known demo users."* Point to steve/amy/quinn inside the lit zone and
-chris/bob outside it.
+**In Tab B (Dashboard):** show the **bucket grid** — the first **30 squares glow
+red**. *"Each red square is 1% of users — and red is the exact button color those
+users get in the app. 30 red = 30% rollout. The outlined squares are our known
+demo users."* Point to steve/amy/quinn inside the red zone and chris/bob (grey)
+outside it.
 
 ---
 
@@ -82,21 +90,22 @@ chris/bob outside it.
 **In Tab B (Dashboard):**
 
 1. Click the **60%** preset (or drag the slider to 60). The grid instantly lights
-   up to 60 squares. The **Users & their buckets** table updates: chris, wendy,
-   ivan flip to **new**.
+   up to **60 red squares**. The **Users & their buckets** table updates: chris,
+   wendy, ivan flip to **new**.
 2. Narrate: *"I just changed who gets the feature — no code deploy, no restart."*
 
-**In Tab A (Counter app):**
+**In Tab A (Counter app):** you're still signed in as **chris** (grey).
 
-3. Select **chris** again (or hit **Refresh**). The button is now the **new
-   gradient** — chris just entered the rollout. 🎉
-4. Select **steve** again. Still **new**. Emphasize: *"steve was already in at
-   30%, and he stayed in. Ramping up never kicks anyone out — that's the sticky
-   property we unit-tested in Section 4."*
-5. Select **sam** (bucket 63). Still **old** — 63 is above 60. Predictable.
+3. **Reload the page** (the ↻ Reload button, or just refresh the browser). The
+   button turns **red** — chris just entered the rollout. 🎉 *"chris reloaded and
+   the feature was simply there. No install, no deploy."*
+4. **Use a different name** → **steve** again. Still **red**. Emphasize: *"steve
+   was already in at 30%, and he stayed in. Ramping up never kicks anyone out —
+   that's the sticky property we unit-tested in Section 4."*
+5. Sign in as **sam** (bucket 63). Still **grey** — 63 is above 60. Predictable.
 
 Back in **Tab B**, the **Live analytics** panel shows the new/old split shifting
-toward "new" as you re-select users (each selection logs an evaluation).
+toward "new" as these evaluations are logged.
 
 ---
 
@@ -105,15 +114,15 @@ toward "new" as you re-select users (each selection logs an evaluation).
 **In Tab B (Dashboard):**
 
 1. Click the big **⛔ Kill switch** button (or flip the **Feature enabled** toggle
-   off). The entire grid goes gray.
+   off). The entire grid goes grey.
 2. Narrate: *"Suppose we get error alerts. One click disables the feature for
    **everyone** — no deploy, no rollback branch, instant."*
 
 **In Tab A (Counter app):**
 
-3. Refresh / re-select **steve** — the button is back to **plain gray**. Everyone
-   is on old again, regardless of their bucket. The banner reads *"feature turned
-   off for everyone."*
+3. **Reload** (as any user — try **steve**, who was red a moment ago). The button
+   is back to **plain grey** for everyone, regardless of bucket. *"One toggle,
+   and every user is on the safe old path again — instantly."*
 
 ---
 
@@ -139,13 +148,19 @@ Reset the flag to 30% first. In **Tab B**, scroll to **Rollout control →
 Targeting rules**.
 
 1. In **Always ON (allowlist)** type `carol`, press Enter. Watch the **bucket
-   grid**: carol's cell (bottom-right, bucket 97 — normally *off* at 30%) lights up
-   with a **green ring**. *"carol is our beta customer — I want her on the new
+   grid**: carol's cell (bottom-right, bucket 97 — normally *grey/off* at 30%)
+   **fills red with a green ring** — red because she's now ON, the ring because
+   it's a targeting override. *"carol is our beta customer — I want her on the new
    experience no matter what the percentage is."*
 2. In **Always OFF (blocklist)** type `steve`, press Enter. steve's cell (top row,
-   bucket 7 — normally *on*) goes dark with a **red dashed outline**. *"steve hit a
-   bug, so I'm forcing him back to old — again, without touching the rollout."*
-3. Land the point: *"The platform decides **who**, not just how many. This is how
+   bucket 7 — normally *red/on*) **turns grey with a red dashed outline** — forced
+   off despite his bucket. *"steve hit a bug, so I'm forcing him back to old —
+   again, without touching the rollout."*
+3. **Confirm it in Tab A:** sign in as **carol** and reload → **red**, even though
+   bucket 97 is far outside a 30% rollout. Sign in as **steve** and reload →
+   **grey**, even though his bucket is well inside it. *Targeting beats the
+   percentage.*
+4. Land the point: *"The platform decides **who**, not just how many. This is how
    you dog-food with the internal team, or protect one big customer — evaluated
    before the percentage, exactly like LaunchDarkly."*
 
@@ -184,6 +199,8 @@ trust."*
 
 - **Buttons all look the same / no color:** hard-refresh the tab (Cmd-Shift-R).
   The frontend caches JS.
+- **Stuck as the wrong user, or on the sign-in screen:** click **Use a different
+  name** to reset. (The app remembers your last name in the browser.)
 - **Dashboard numbers look off:** run `make reset`, restart `make run`. Fresh DB.
 - **A user isn't flipping when expected:** re-check its bucket with
   `make buckets`. At P%, ON means `bucket < P`.

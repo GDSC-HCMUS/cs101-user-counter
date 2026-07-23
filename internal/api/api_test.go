@@ -117,6 +117,21 @@ func TestCounterLifecycle(t *testing.T) {
 	}
 }
 
+// Creating a counter with an illegal custom id must 400. This proves the pure
+// counter.ValidateID logic (covered exhaustively by the UNIT tests) is actually
+// wired into the create endpoint -- the seam a unit test alone can't check.
+func TestCreateCounterRejectsInvalidID(t *testing.T) {
+	srv := newTestServer(t)
+	res, err := http.Post(srv.URL+"/api/counters", "application/json",
+		bytes.NewBufferString(`{"id":"has a space"}`))
+	if err != nil {
+		t.Fatalf("create request: %v", err)
+	}
+	if res.StatusCode != http.StatusBadRequest {
+		t.Fatalf("invalid id: want 400, got %d", res.StatusCode)
+	}
+}
+
 // Incrementing a counter that was never created must 404 rather than silently
 // creating one. Error cases matter as much as happy paths.
 func TestIncrementMissingCounterReturns404(t *testing.T) {

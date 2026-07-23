@@ -6,6 +6,28 @@
   <title>User Counter</title>
   <link rel="stylesheet" href="styles.css" />
   <style>
+    /* Only one screen is visible at a time. */
+    .screen { display: none; }
+    .screen.active { display: block; }
+
+    /* --- sign-in screen --- */
+    .entry-card { max-width: 460px; margin: 7vh auto 0; text-align: center; }
+    .entry-card h1 { margin: 0 0 6px; font-size: 1.6rem; letter-spacing: -0.02em; }
+    .entry-input {
+      width: 100%;
+      font-size: 1.1rem;
+      padding: 14px 16px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: var(--surface-2);
+      color: var(--text);
+      margin-bottom: 8px;
+      text-align: center;
+    }
+    .entry-input:focus { outline: 2px solid var(--brand); outline-offset: 1px; }
+    .entry-error { color: var(--danger); font-size: 0.85rem; min-height: 1.2em; margin-bottom: 8px; }
+
+    /* --- counter screen --- */
     .counter-value {
       font-size: 4.5rem;
       font-weight: 800;
@@ -23,11 +45,13 @@
       background: var(--surface-2);
       border: 1px solid var(--border);
     }
+    /* NEW experience: a red tint to match the red button. */
     .variant-banner.new {
-      background: linear-gradient(90deg, rgba(124, 58, 237, 0.12), rgba(236, 72, 153, 0.12));
-      border-color: rgba(124, 58, 237, 0.35);
+      background: rgba(220, 38, 38, 0.12);
+      border-color: rgba(220, 38, 38, 0.35);
     }
-    /* THE FEATURE-FLAGGED BUTTON. Its color is decided by the feature flag. */
+    /* THE FEATURE-FLAGGED BUTTON. Its color is decided by the feature flag:
+       grey when the flag is OFF, solid red when it's ON. */
     .btn-increment {
       width: 100%;
       font-size: 1.2rem;
@@ -39,35 +63,49 @@
     }
     .btn-increment.variant-old { background: var(--old); }
     .btn-increment.variant-new {
-      background: linear-gradient(90deg, var(--new-a), var(--new-b));
-      box-shadow: 0 6px 20px rgba(124, 58, 237, 0.35);
+      background: #dc2626;
+      box-shadow: 0 6px 20px rgba(220, 38, 38, 0.35);
     }
     .user-chip {
       display: inline-flex; align-items: center; gap: 8px;
       background: var(--surface-2); border: 1px solid var(--border);
       padding: 6px 12px; border-radius: 999px; font-weight: 600;
     }
-    .user-btn { padding: 7px 12px; font-size: 0.85rem; }
-    .user-btn.active { background: var(--brand); color: #fff; border-color: transparent; }
-    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
-    .dot.new { background: linear-gradient(90deg, var(--new-a), var(--new-b)); }
-    .dot.old { background: var(--off); }
   </style>
 </head>
 <body>
   <nav class="nav">
     <div class="brand">User<span>Counter</span></div>
-    <a href="dashboard.html">Feature Flag Dashboard →</a>
   </nav>
 
-  <div class="container" style="max-width: 620px;">
+  <!-- SCREEN 1 — sign in ---------------------------------------------------- -->
+  <div id="screen-signin" class="screen container" style="max-width: 620px;">
+    <div class="card entry-card">
+      <h1>Your Counter</h1>
+      <p class="subtitle">
+        Enter a username to open your counter. If it already exists, you'll pick
+        up right where you left off.
+      </p>
+      <form id="signin-form" autocomplete="off">
+        <input id="signin-input" class="entry-input mono" placeholder="e.g. steve" autofocus />
+        <div id="signin-error" class="entry-error"></div>
+        <button id="signin-btn" type="submit" class="primary" style="width: 100%;">Start →</button>
+      </form>
+      <p class="muted" style="font-size: 0.8rem; margin-top: 14px;">
+        Letters, digits, “_” or “-”. Up to 64 characters.
+      </p>
+    </div>
+  </div>
+
+  <!-- SCREEN 2 — counter ---------------------------------------------------- -->
+  <div id="screen-counter" class="screen container" style="max-width: 620px;">
     <div class="card">
       <div class="row" style="justify-content: space-between; margin-bottom: 18px;">
-        <span class="muted" style="font-size: 0.9rem;">Signed in as</span>
         <span class="user-chip">
           <span id="user-name" class="mono">—</span>
           <span id="user-bucket" class="badge">bucket —</span>
         </span>
+        <button id="btn-signout" class="ghost" style="font-size: 0.85rem;">Use a different name</button>
       </div>
 
       <div id="variant-banner" class="variant-banner">Loading…</div>
@@ -77,27 +115,16 @@
 
       <button id="btn-increment" class="btn-increment variant-old">+ Increment</button>
       <div class="row" style="justify-content: center;">
-        <button id="btn-refresh" class="ghost">↻ Refresh</button>
-        <button id="btn-delete" class="danger">🗑 Delete counter</button>
+        <button id="btn-refresh" class="ghost">↻ Reload</button>
       </div>
-    </div>
-
-    <div class="card">
-      <h2>Switch user</h2>
-      <p class="subtitle">
-        Each user is identified by their counter id, which decides their feature-flag bucket.
-        Click around to simulate different people hitting the app.
+      <p class="muted" style="text-align:center; font-size:0.8rem; margin: 10px 0 0;">
+        Tip: reload the page after the team changes the rollout — a grey button can turn red.
       </p>
-      <div id="user-list" class="row"></div>
-      <div class="row" style="margin-top: 12px;">
-        <button id="btn-new-user" class="ghost">+ New random user</button>
-      </div>
     </div>
   </div>
 
   <div id="toast" class="toast"></div>
 
-  <script src="bucket.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
