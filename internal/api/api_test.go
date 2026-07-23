@@ -216,9 +216,10 @@ func TestTargetingAllowlistOverridesRollout(t *testing.T) {
 	env := newTestEnv(t)
 	key := db.DefaultFlagKey
 
-	// 0% rollout, but "carol" is on the allowlist.
+	// 0% rollout, but "carol" is on the allowlist. (allowDecrease: dropping the
+	// seeded 30% to 0% is a ramp-down, and here we mean it.)
 	body, _ := json.Marshal(map[string]any{
-		"enabled": true, "rolloutPercentage": 0, "allowlist": []string{"carol"},
+		"enabled": true, "rolloutPercentage": 0, "allowlist": []string{"carol"}, "allowDecrease": true,
 	})
 	req, _ := http.NewRequest(http.MethodPut, env.flags.URL+"/api/flags/"+key, bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
@@ -277,6 +278,67 @@ func TestHistoryAndRestore(t *testing.T) {
 	decode(t, res, &restored)
 	if restored.RolloutPercentage != 90 {
 		t.Errorf("after restore, rollout = %d%%, want 90%%", restored.RolloutPercentage)
+	}
+}
+
+// TestRolloutDecreaseGuard verifies the ramp-down guardrail: lowering a live
+// flag's rollout % is rejected with 409 unless the request acknowledges it with
+// "allowDecrease": true. Raising the % and the kill switch are never blocked.
+func TestRolloutDecreaseGuard(t *testing.T) {
+	env := newTestEnv(t)
+	key := db.DefaultFlagKey
+
+	// putFlag sends a raw update and returns the HTTP status (body drained).
+	putFlag := func(body map[string]any) int {
+		t.Helper()
+		blob, _ := json.Marshal(body)
+		req, _ := http.NewRequest(http.MethodPut, env.flags.URL+"/api/flags/"+key, bytes.NewReader(blob))
+		req.Header.Set("Content-Type", "application/json")
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("put flag: %v", err)
+		}
+		res.Body.Close()
+		return res.StatusCode
+	}
+	currentPct := func() int {
+		t.Helper()
+		var f struct {
+			RolloutPercentage int `json:"rolloutPercentage"`
+		}
+		get, err := http.Get(env.flags.URL + "/api/flags/" + key)
+		if err != nil {
+			t.Fatalf("read flag: %v", err)
+		}
+		decode(t, get, &f)
+		return f.RolloutPercentage
+	}
+
+	// Seeded at 30%. Raising is always fine.
+	if code := putFlag(map[string]any{"enabled": true, "rolloutPercentage": 60}); code != http.StatusOK {
+		t.Fatalf("raising 30%%->60%% should be 200, got %d", code)
+	}
+
+	// Lowering without acknowledgement is blocked, and must not change anything.
+	if code := putFlag(map[string]any{"enabled": true, "rolloutPercentage": 10}); code != http.StatusConflict {
+		t.Errorf("ramp-down without allowDecrease should be 409, got %d", code)
+	}
+	if pct := currentPct(); pct != 60 {
+		t.Errorf("blocked ramp-down must not mutate the flag: rollout is %d%%, want 60%%", pct)
+	}
+
+	// The same lowering with an explicit acknowledgement goes through.
+	if code := putFlag(map[string]any{"enabled": true, "rolloutPercentage": 10, "allowDecrease": true}); code != http.StatusOK {
+		t.Errorf("ramp-down WITH allowDecrease should be 200, got %d", code)
+	}
+	if pct := currentPct(); pct != 10 {
+		t.Errorf("acknowledged ramp-down should apply: rollout is %d%%, want 10%%", pct)
+	}
+
+	// The kill switch is the sanctioned abort, never a "decrease" -- always allowed
+	// even though it drops everyone to old.
+	if code := putFlag(map[string]any{"enabled": false, "rolloutPercentage": 100}); code != http.StatusOK {
+		t.Errorf("kill switch should be 200, got %d", code)
 	}
 }
 
@@ -370,7 +432,10 @@ func evaluate(t *testing.T, counterURL, key, user string) evalResponse {
 // setFlag hits the ADMIN flags server to change a flag's config.
 func setFlag(t *testing.T, flagsURL, key string, enabled bool, pct int) {
 	t.Helper()
-	body, _ := json.Marshal(map[string]any{"enabled": enabled, "rolloutPercentage": pct})
+	// This helper is the test's unrestricted "admin sets state" knob, so it always
+	// acknowledges ramp-downs. The decrease guardrail is exercised directly in
+	// TestRolloutDecreaseGuard.
+	body, _ := json.Marshal(map[string]any{"enabled": enabled, "rolloutPercentage": pct, "allowDecrease": true})
 	req, _ := http.NewRequest(http.MethodPut, flagsURL+"/api/flags/"+key, bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	res, err := http.DefaultClient.Do(req)

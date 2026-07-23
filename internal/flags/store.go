@@ -9,6 +9,12 @@ import (
 // ErrNotFound is returned when a flag key does not exist.
 var ErrNotFound = errors.New("flag not found")
 
+// ErrDecreaseBlocked is returned when an update would lower a live flag's rollout
+// percentage without the caller explicitly acknowledging the ramp-down. Reducing
+// the percentage is the one config change that flips users who already have the
+// feature back to the old experience, so we make it a deliberate act.
+var ErrDecreaseBlocked = errors.New("rollout percentage decrease requires acknowledgement")
+
 // Store persists flag configuration and evaluation history in SQLite.
 type Store struct {
 	db *sql.DB
@@ -45,7 +51,11 @@ func (s *Store) Get(key string) (Flag, error) {
 // Update applies a new configuration to a flag and records the change in the
 // audit log. The percentage is clamped to 0..100. actor is a label for who made
 // the change (there's no auth in this demo, so the dashboard just sends "admin").
-func (s *Store) Update(key string, cfg FlagConfig, actor string) (Flag, error) {
+//
+// allowDecrease is the operator's explicit acknowledgement that they intend to
+// lower the rollout percentage of a live flag. Without it, a ramp-down is
+// rejected with ErrDecreaseBlocked (see the guardrail below).
+func (s *Store) Update(key string, cfg FlagConfig, actor string, allowDecrease bool) (Flag, error) {
 	old, err := s.Get(key) // also gives us "not found" and the before-state for the diff
 	if err != nil {
 		return Flag{}, err
@@ -57,6 +67,16 @@ func (s *Store) Update(key string, cfg FlagConfig, actor string) (Flag, error) {
 	}
 	if pct > 100 {
 		pct = 100
+	}
+
+	// Guardrail: reducing the rollout % is the only change that flips users who
+	// already have the feature back to "old" -- everything else (raising %,
+	// allowlisting) is additive. Block a ramp-down unless it's explicitly
+	// acknowledged. We never block the kill switch (cfg.Enabled == false) or
+	// re-enabling a flag that was off: in both cases no user is mid-experience
+	// with the feature, so nobody gets yanked back.
+	if !allowDecrease && old.Enabled && cfg.Enabled && pct < old.RolloutPercentage {
+		return Flag{}, ErrDecreaseBlocked
 	}
 
 	if _, err := s.db.Exec(

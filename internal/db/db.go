@@ -4,6 +4,8 @@ package db
 import (
 	"database/sql"
 	"fmt"
+	"os"
+	"strconv"
 	"time"
 
 	"usercounter/internal/flags"
@@ -121,6 +123,13 @@ func Seed(database *sql.DB) error {
 		return err
 	}
 
+	// Demo users are seeded by default. Set SEED_DEMO_USERS=false to boot with an
+	// empty counters table (e.g. after a `make reset` when you want a clean slate
+	// that stays empty across restarts). The flag seed above is unaffected.
+	if !seedDemoUsers() {
+		return nil
+	}
+
 	for _, u := range DemoUsers {
 		if _, err := database.Exec(
 			`INSERT OR IGNORE INTO counters (id, value, created_at) VALUES (?, 0, ?)`,
@@ -130,4 +139,18 @@ func Seed(database *sql.DB) error {
 		}
 	}
 	return nil
+}
+
+// seedDemoUsers reports whether the demo users should be seeded. It's true
+// unless SEED_DEMO_USERS is explicitly set to a falsey value ("false", "0", ...).
+func seedDemoUsers() bool {
+	v := os.Getenv("SEED_DEMO_USERS")
+	if v == "" {
+		return true
+	}
+	parsed, err := strconv.ParseBool(v)
+	if err != nil {
+		return true // unrecognized value -> keep default behavior
+	}
+	return parsed
 }

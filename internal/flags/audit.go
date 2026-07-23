@@ -86,7 +86,9 @@ func (s *Store) Restore(key string, changeID int64, actor string) (Flag, error) 
 	if err := json.Unmarshal([]byte(snap), &cfg); err != nil {
 		return Flag{}, err
 	}
-	return s.Update(key, cfg, fmt.Sprintf("%s · restored change #%d", actor, changeID))
+	// A restore is an explicit "put it back to exactly this version" action, so it
+	// is exempt from the ramp-down guardrail even if the snapshot has a lower %.
+	return s.Update(key, cfg, fmt.Sprintf("%s · restored change #%d", actor, changeID), true)
 }
 
 // --- pure helpers (used by targeting + diffing) ---

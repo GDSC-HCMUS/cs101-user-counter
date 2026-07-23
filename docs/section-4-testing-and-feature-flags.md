@@ -305,10 +305,12 @@ That ordering is **pure logic**, so it's the section's headline **unit test**
 (`internal/flags/flags_test.go` → `TestEvaluate_Targeting`): allowlisted user on
 at 0%, blocklisted user off at 100%, kill switch beats both.
 
-**3. Exposure & event tracking.** The platform records *who was shown which
-variant* and *who converted*, then **exports the raw data** (CSV) to the
-analytics team. Deciding whether new truly beat old — the statistics — is *their*
-job, not the platform's. The platform's promise is clean, trustworthy data.
+**3. Exposure logging (live analytics).** Every evaluation is recorded, so the
+dashboard's **Live analytics** panel shows in real time *who was shown which
+variant* — the new/old split and a running feed of recent exposures. Reliable,
+consistent logging like this is what any later analysis stands on; deciding
+whether new truly *beat* old — the statistics, from real product metrics — is the
+analysts' job, not the platform's.
 
 **4. Audit log + instant rollback.** Every config change is recorded (who, when,
 what: `rollout 30%→60%`), and any past state can be **restored in one click**.
@@ -316,9 +318,9 @@ Combined with the kill switch, this is the real "ship safely" story: you can
 always *see* what changed and *undo* it without a deploy.
 
 > **The clean split to land for the audience:** the *platform* (engineering) makes
-> a change **safe to ship and easy to undo**, and hands over trustworthy data. The
-> *analyst* (data science) decides **whether it worked**. Quan's slide 21 was the
-> analyst's question; this section is the platform that makes it possible.
+> a change **safe to ship and easy to undo**, and logs trustworthy exposure data.
+> The *analyst* (data science) decides **whether it worked**. Quan's slide 21 was
+> the analyst's question; this section is the platform that makes it possible.
 
 ## 6. One-line summary per method
 

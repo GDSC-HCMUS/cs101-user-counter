@@ -179,25 +179,26 @@ Scroll to the **Change history** card.
    itself logged. This is the real 'ship safely': you can always see what changed
    and undo it, with no deploy."*
 
-## Act 7 — Experiment tracking: the platform's half of A/B testing
+## Act 7 — Live analytics: the platform records what really happens
 
-Scroll to the **Experiment tracking** card. This is where you pick up Quan's
-A/B-testing handoff **from the platform side**.
+Scroll to the **Live analytics** panel. This is where you pick up Quan's
+A/B-testing handoff **from the platform side** — with real data from this room.
 
 1. Frame the split up front: *"A/B testing has two halves. Deciding whether new
    truly beat old — the statistics — is the analytics team's job. The **platform's**
    job is to run the experiment safely: assign every user consistently and record
    what happened."*
-2. Click **📈 Generate 400 events**. The two arms fill with **exposures** and
-   **conversions** — e.g. OLD ~30%, NEW ~44%. Stress: *"The platform shows the raw
-   counts. It deliberately does **not** shout 'new wins' — that's not its call."*
-3. Click **⬇ Export events (CSV)**. *"This is the handoff: the platform hands clean,
-   trustworthy event data to the data scientists, who run the significance test.
-   Consistent assignment + reliable logging is what makes their analysis valid."*
+2. Point at the panel — it's been filling in the whole demo. *"Every time someone
+   in this room signed in, the platform logged which variant they were shown.
+   That's this new/old split, live — real exposures, not a simulation."* Have a few
+   more people sign in and watch **users seen** and the split update within ~2s.
+3. Land the handoff: *"Consistent assignment plus reliable exposure logging is
+   exactly what a later conversion analysis stands on. The platform guarantees the
+   data is trustworthy; whether new actually won is the analysts' call — with real
+   product metrics, not this panel."*
 
 **One-liner to land it:** *"The platform's job isn't to declare the winner — it's
-to make shipping the change **safe**, and to hand the analysts data they can
-trust."*
+to make shipping the change **safe**, and to log data the analysts can trust."*
 
 ## If something goes sideways
 
