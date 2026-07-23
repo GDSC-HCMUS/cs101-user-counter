@@ -24,9 +24,15 @@ func (s *Server) handleGetFlag(w http.ResponseWriter, r *http.Request) {
 
 // PUT /api/flags/{key}
 // Body: {"enabled": true, "rolloutPercentage": 60,
-//        "allowlist": ["steve"], "blocklist": ["bob"], "actor": "admin"}
+//        "allowlist": ["steve"], "blocklist": ["bob"], "actor": "admin",
+//        "allowDecrease": false}
 // This is what the dashboard calls when you change the switch, slider, or
 // targeting rules. Every change is recorded in the audit log.
+//
+// Lowering rolloutPercentage on a live flag is rejected with 409 unless
+// allowDecrease is true -- reducing the % flips users back to the old experience,
+// so it must be a deliberate act. Raising the %, the kill switch, and restores
+// are never blocked.
 func (s *Server) handleUpdateFlag(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Enabled           bool     `json:"enabled"`
@@ -34,6 +40,7 @@ func (s *Server) handleUpdateFlag(w http.ResponseWriter, r *http.Request) {
 		Allowlist         []string `json:"allowlist"`
 		Blocklist         []string `json:"blocklist"`
 		Actor             string   `json:"actor"`
+		AllowDecrease     bool     `json:"allowDecrease"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid JSON body")
@@ -50,9 +57,14 @@ func (s *Server) handleUpdateFlag(w http.ResponseWriter, r *http.Request) {
 		Allowlist:         body.Allowlist,
 		Blocklist:         body.Blocklist,
 	}
-	f, err := s.flags.Update(r.PathValue("key"), cfg, actor)
+	f, err := s.flags.Update(r.PathValue("key"), cfg, actor, body.AllowDecrease)
 	if errors.Is(err, flags.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "flag not found")
+		return
+	}
+	if errors.Is(err, flags.ErrDecreaseBlocked) {
+		writeError(w, http.StatusConflict,
+			`reducing the rollout % flips users back to the old experience; resend with "allowDecrease": true to confirm`)
 		return
 	}
 	if err != nil {

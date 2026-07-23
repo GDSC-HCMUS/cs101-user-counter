@@ -20,7 +20,8 @@ async function loadFlag() {
 }
 
 async function saveFlag() {
-  await fetch(`${API}/api/flags/${FLAG_KEY}`, {
+  const allowDecrease = $("allow-decrease").checked;
+  const res = await fetch(`${API}/api/flags/${FLAG_KEY}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -28,9 +29,24 @@ async function saveFlag() {
       rolloutPercentage: flag.rolloutPercentage,
       allowlist: flag.allowlist || [],
       blocklist: flag.blocklist || [],
+      allowDecrease,
       actor: "admin",
     }),
   });
+
+  // Guardrail: the server refuses to lower a live flag's % unless we acknowledge
+  // it. Snap the UI back to the server's truth and point the operator at the box.
+  if (res.status === 409) {
+    toast("Reducing % is blocked — tick “Allow reducing %” to confirm");
+    await loadFlag();
+    renderFlagDependent();
+    return;
+  }
+
+  // The acknowledgement is one-shot: clear it so the next ramp-down is just as
+  // deliberate as this one.
+  if (allowDecrease) $("allow-decrease").checked = false;
+
   toast(`Saved · ${flag.enabled ? flag.rolloutPercentage + "%" : "OFF"}`);
   await loadHistory(); // reflect the change in the audit log immediately
 }

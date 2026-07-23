@@ -56,6 +56,13 @@
           <button class="preset-btn kill" id="kill-btn">⛔ Kill switch</button>
         </div>
 
+        <label class="allow-decrease" style="display:flex; align-items:flex-start; gap:8px; margin-top:12px; font-size:0.85rem; cursor:pointer;">
+          <input type="checkbox" id="allow-decrease" style="margin-top:3px;" />
+          <span>Allow reducing %
+            <span class="muted" style="display:block; font-size:0.78rem;">Off by default. Lowering the % flips users who already have the feature back to the old experience — to abort a rollout cleanly, use the kill switch instead.</span>
+          </span>
+        </label>
+
         <hr class="divider" />
         <h3 class="mini-title">Targeting rules <span class="muted" style="font-weight:400;font-size:0.8rem;">— override the % for specific users</span></h3>
         <label class="field-label">Always ON (allowlist)</label>

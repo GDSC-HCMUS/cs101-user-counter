@@ -14,7 +14,10 @@ import http from "k6/http";
 import { check, sleep } from "k6";
 import { Trend } from "k6/metrics";
 
-const BASE_URL = __ENV.BASE_URL || "https://nonprobative-miki-hawknosed.ngrok-free.dev/";
+// A trailing slash is stripped so we never build "//api/counters": that double
+// slash triggers a 301 redirect, and k6 downgrades the followed POST to a GET,
+// which hits the wrong route and 404s (making "create -> 201" fail 100%).
+const BASE_URL = (__ENV.BASE_URL || "http://localhost:8080").replace(/\/+$/, "");
 
 // A custom metric so we can see the full counter lifecycle latency separately.
 const lifecycleDuration = new Trend("counter_lifecycle_ms", true);
