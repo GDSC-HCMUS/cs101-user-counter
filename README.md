@@ -8,10 +8,10 @@ A tiny but complete system built for a **GDSC / CS101** talk on how teams
    User
     │
     ▼
-┌──────────────┐    HTTP/JSON     ┌────────────────────┐    SQL     ┌──────────┐
-│  Frontend    │ ───────────────► │  Backend API server │ ────────► │  SQLite  │
-│  (web/, JS)  │ ◄─────────────── │   (Go, net/http)    │ ◄──────── │   (file) │
-└──────────────┘                  └────────────────────┘           └──────────┘
+┌──────────────┐    HTTP/JSON     ┌───────────────────-─┐    SQL     ┌──────────┐
+│  Frontend    │ ───────────────► │  Backend API server │ ────────►  │  SQLite  │
+│  (web/, JS)  │ ◄─────────────── │   (Go, net/http)    │ ◄────────  │   (file) │
+└──────────────┘                  └────────────────────-┘            └──────────┘
 ```
 
 The product is a **User Counter**: create a counter, increment it, read it,
