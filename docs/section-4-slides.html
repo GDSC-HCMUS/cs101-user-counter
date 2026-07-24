@@ -322,15 +322,19 @@
 
     <!-- 9 — k6 code -->
     <section class="slide part-2">
-      <div class="note"><span class="timing">Suggested timing 2:00</span>Two halves: stages shape the load over time (ramp to 30 VUs, hold, ramp down); thresholds are the pass/fail gates. Each virtual user runs the real lifecycle with checks. This is the same counter flow as the integration test — but now hundreds of them at once.</div>
+      <div class="note"><span class="timing">Suggested timing 2:00</span>Two halves: stages shape the load over time (ramp to 30, hold, spike to 60, hold, pull back to 20, hold, ramp down); thresholds are the pass/fail gates. Each virtual user runs the real lifecycle with checks. This is the same counter flow as the integration test — but now hundreds of them at once.</div>
       <div class="eyebrow"><span class="dot"></span> Testing · Load · the script <span class="num">09</span></div>
       <h1 class="head">The load test, in k6<span class="accentbar"></span></h1>
       <div class="body">
 <pre class="code"><span class="k">export const</span> options = {
   stages: [                              <span class="c">// virtual users over time</span>
-    { duration: <span class="s">"20s"</span>, target: <span class="s">30</span> },   <span class="c">// ramp up to 30 VUs</span>
-    { duration: <span class="s">"40s"</span>, target: <span class="s">30</span> },   <span class="c">// hold at 30</span>
-    { duration: <span class="s">"10s"</span>, target: <span class="s">0</span>  },   <span class="c">// ramp down</span>
+    { duration: <span class="s">"30s"</span>, target: <span class="s">30</span> },   <span class="c">// ramp up: 0 -> 30</span>
+    { duration: <span class="s">"1m"</span>,  target: <span class="s">30</span> },   <span class="c">// hold at 30</span>
+    { duration: <span class="s">"20s"</span>, target: <span class="s">60</span> },   <span class="c">// ramp up: 30 -> 60</span>
+    { duration: <span class="s">"10s"</span>, target: <span class="s">60</span> },   <span class="c">// hold at 60</span>
+    { duration: <span class="s">"30s"</span>, target: <span class="s">20</span> },   <span class="c">// ramp down: 60 -> 20</span>
+    { duration: <span class="s">"20s"</span>, target: <span class="s">20</span> },   <span class="c">// hold at 20</span>
+    { duration: <span class="s">"10s"</span>, target: <span class="s">0</span>  },   <span class="c">// ramp down: 20 -> 0</span>
   ],
   thresholds: {                          <span class="c">// PASS / FAIL gates</span>
     http_req_failed:   [<span class="s">"rate&lt;0.01"</span>],   <span class="c">// &lt; 1% errors</span>
@@ -345,40 +349,52 @@
 
     <!-- 10 — load timeline -->
     <section class="slide part-2">
-      <div class="note"><span class="timing">Suggested timing 2:00</span>Show the load profile: 70 seconds — ramp up to 30 VUs, hold, ramp down. While it runs, narrate the ramp. When it finishes, point at p95 and the error rate versus the thresholds: green means safe to ship; red would block the release. Bonus talking point: our single SQLite connection is a deliberate bottleneck — crank the VUs and watch p95 climb.</div>
+      <div class="note"><span class="timing">Suggested timing 2:00</span>Show the load profile: 3 minutes — ramp to 30, hold, spike to 60, hold briefly, pull back to 20, hold, cool down to 0. While it runs, narrate each transition. When it finishes, point at p95 and the error rate versus the thresholds: green means safe to ship; red would block the release. Bonus talking point: our single SQLite connection is a deliberate bottleneck — crank the VUs (the spike to 60) and watch p95 climb.</div>
       <div class="eyebrow"><span class="dot"></span> Testing · Load · the profile <span class="num">10</span></div>
-      <h1 class="head">The load profile: ramp up, hold, ramp down<span class="accentbar"></span></h1>
+      <h1 class="head">The load profile: ramp, hold, spike, cool down<span class="accentbar"></span></h1>
       <div class="body">
         <div class="chartwrap">
-          <svg viewBox="0 0 720 260" role="img" aria-label="Virtual users over 70 seconds: ramp up to 30, hold, ramp down.">
+          <svg viewBox="0 0 720 260" role="img" aria-label="Virtual users over 180 seconds: ramp to 30, hold, spike to 60, hold, pull back to 20, hold, ramp down to 0.">
             <!-- grid -->
             <g stroke="var(--line)" stroke-width="1">
               <line x1="60" y1="30" x2="60" y2="210"/>
               <line x1="60" y1="210" x2="690" y2="210"/>
               <line x1="60" y1="120" x2="690" y2="120" stroke-dasharray="4 5"/>
+              <line x1="60" y1="150" x2="690" y2="150" stroke-dasharray="4 5"/>
               <line x1="60" y1="30" x2="690" y2="30" stroke-dasharray="4 5"/>
             </g>
             <!-- area -->
-            <path d="M60,210 L240,30 L600,30 L690,210 Z" fill="var(--green)" fill-opacity="0.14"/>
-            <path d="M60,210 L240,30 L600,30 L690,210" fill="none" stroke="var(--green)" stroke-width="3" stroke-linejoin="round"/>
+            <path d="M60,210 L165,120 L375,120 L445,30 L480,30 L585,150 L655,150 L690,210 Z" fill="var(--green)" fill-opacity="0.14"/>
+            <path d="M60,210 L165,120 L375,120 L445,30 L480,30 L585,150 L655,150 L690,210" fill="none" stroke="var(--green)" stroke-width="3" stroke-linejoin="round"/>
             <!-- endpoints -->
-            <circle cx="240" cy="30" r="4.5" fill="var(--green)"/>
-            <circle cx="600" cy="30" r="4.5" fill="var(--green)"/>
+            <circle cx="165" cy="120" r="4.5" fill="var(--green)"/>
+            <circle cx="375" cy="120" r="4.5" fill="var(--green)"/>
+            <circle cx="445" cy="30" r="4.5" fill="var(--green)"/>
+            <circle cx="480" cy="30" r="4.5" fill="var(--green)"/>
+            <circle cx="585" cy="150" r="4.5" fill="var(--green)"/>
+            <circle cx="655" cy="150" r="4.5" fill="var(--green)"/>
             <!-- y labels -->
-            <text x="52" y="34" text-anchor="end" font-size="12" fill="var(--grey)">30 VUs</text>
+            <text x="52" y="34" text-anchor="end" font-size="12" fill="var(--grey)">60 VUs</text>
+            <text x="52" y="124" text-anchor="end" font-size="12" fill="var(--grey)">30 VUs</text>
+            <text x="52" y="154" text-anchor="end" font-size="12" fill="var(--grey)">20 VUs</text>
             <text x="52" y="214" text-anchor="end" font-size="12" fill="var(--grey)">0</text>
             <!-- x labels -->
             <text x="60"  y="228" text-anchor="middle" font-size="12" fill="var(--grey)">0s</text>
-            <text x="240" y="228" text-anchor="middle" font-size="12" fill="var(--grey)">20s</text>
-            <text x="600" y="228" text-anchor="middle" font-size="12" fill="var(--grey)">60s</text>
-            <text x="690" y="228" text-anchor="middle" font-size="12" fill="var(--grey)">70s</text>
+            <text x="165" y="228" text-anchor="middle" font-size="12" fill="var(--grey)">30s</text>
+            <text x="375" y="228" text-anchor="middle" font-size="12" fill="var(--grey)">90s</text>
+            <text x="445" y="228" text-anchor="middle" font-size="12" fill="var(--grey)">110s</text>
+            <text x="585" y="228" text-anchor="middle" font-size="12" fill="var(--grey)">150s</text>
+            <text x="655" y="228" text-anchor="middle" font-size="12" fill="var(--grey)">170s</text>
+            <text x="690" y="228" text-anchor="middle" font-size="12" fill="var(--grey)">180s</text>
             <!-- phase labels -->
-            <text x="150" y="140" text-anchor="middle" font-size="13" font-weight="700" fill="var(--green)">ramp up</text>
-            <text x="420" y="20"  text-anchor="middle" font-size="13" font-weight="700" fill="var(--green)">hold — 30 VUs</text>
-            <text x="645" y="140" text-anchor="middle" font-size="13" font-weight="700" fill="var(--green)">ramp down</text>
+            <text x="112" y="185" text-anchor="middle" font-size="12" font-weight="700" fill="var(--green)">ramp up</text>
+            <text x="270" y="100" text-anchor="middle" font-size="12" font-weight="700" fill="var(--green)">hold — 30</text>
+            <text x="445" y="18"  text-anchor="middle" font-size="12" font-weight="700" fill="var(--green)">spike — 60</text>
+            <text x="580" y="18"  text-anchor="middle" font-size="12" font-weight="700" fill="var(--green)">ramp down</text>
+            <text x="620" y="135" text-anchor="middle" font-size="12" font-weight="700" fill="var(--green)">hold — 20</text>
           </svg>
         </div>
-        <p class="sub">Pass gates: <b>p95 &lt; 500 ms</b> and <b>errors &lt; 1%</b>. Green thresholds = safe to ship; red would block the release in CI.</p>
+        <p class="sub">0→30 (30s) · hold 30 (1m) · 30→60 (20s) · hold 60 (10s) · 60→20 (30s) · hold 20 (20s) · 20→0 (10s). Pass gates: <b>p95 &lt; 500 ms</b> and <b>errors &lt; 1%</b>. Green thresholds = safe to ship; red would block the release in CI.</p>
       </div>
     </section>
 

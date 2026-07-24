@@ -26,9 +26,13 @@ export const options = {
   // "stages" describe how many virtual users (VUs) are active over time.
   // We ramp up, hold, then ramp down — a classic load profile.
   stages: [
-    { duration: "20s", target: 30 }, // warm up: 0 -> 30 users
-    { duration: "40s", target: 30 }, // sustain: hold at 30 users
-    { duration: "10s", target: 0 },  // cool down: 30 -> 0 users
+    { duration: "30s", target: 30 }, // warm up: 0 -> 30 users
+    { duration: "1m", target: 30 },  // sustain: hold at 30 users
+    { duration: "20s", target: 60 }, // ramp up: 30 -> 60 users
+    { duration: "10s", target: 60 }, // sustain: 60 -> 60 users
+    { duration: "30s", target: 20 }, // ramp down: 60 -> 20 users
+    { duration: "20s", target: 20 }, // sustain: hold at 20 users
+    { duration: "10s", target: 0 },  // cool down: 20 -> 0 users
   ],
 
   // Thresholds are PASS/FAIL criteria. If any fails, k6 exits non-zero — so you

@@ -37,11 +37,11 @@ make run-counter    # or: go run ./cmd/counter-server   ->  http://localhost:808
 make run-flags      # or: go run ./cmd/flags-server      ->  http://localhost:8090/
 ```
 
-(`make run` is an alias for `make run-counter`.) Each server seeds the 10 demo
-users and the feature flag (ON at 30%) on first run, so either can boot alone.
-Pass `SEED_DEMO_USERS=false` (e.g. `make run-counter SEED_DEMO_USERS=false`) to
-boot with an empty counters table that stays empty across restarts — the feature
-flag is still seeded.
+(`make run` is an alias for `make run-counter`.) Each server seeds the feature
+flag (ON at 30%) on first run, so either can boot alone, but boots with an
+**empty counters table** by default. Pass `SEED_DEMO_USERS=true` (e.g.
+`make run-counter SEED_DEMO_USERS=true`) to pre-populate the 10 demo users for
+the live talk.
 
 > **Why two servers?** The **counter app** is what a real user sees: they sign in
 > with a username, which becomes their counter id (and their feature-flag

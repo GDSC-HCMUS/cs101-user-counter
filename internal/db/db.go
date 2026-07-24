@@ -123,9 +123,9 @@ func Seed(database *sql.DB) error {
 		return err
 	}
 
-	// Demo users are seeded by default. Set SEED_DEMO_USERS=false to boot with an
-	// empty counters table (e.g. after a `make reset` when you want a clean slate
-	// that stays empty across restarts). The flag seed above is unaffected.
+	// Demo users are NOT seeded by default. Set SEED_DEMO_USERS=true to boot with
+	// the 10 demo counters pre-populated (e.g. for the live talk). The flag seed
+	// above is unaffected.
 	if !seedDemoUsers() {
 		return nil
 	}
@@ -141,16 +141,16 @@ func Seed(database *sql.DB) error {
 	return nil
 }
 
-// seedDemoUsers reports whether the demo users should be seeded. It's true
-// unless SEED_DEMO_USERS is explicitly set to a falsey value ("false", "0", ...).
+// seedDemoUsers reports whether the demo users should be seeded. It's false
+// unless SEED_DEMO_USERS is explicitly set to a truthy value ("true", "1", ...).
 func seedDemoUsers() bool {
 	v := os.Getenv("SEED_DEMO_USERS")
 	if v == "" {
-		return true
+		return false
 	}
 	parsed, err := strconv.ParseBool(v)
 	if err != nil {
-		return true // unrecognized value -> keep default behavior
+		return false // unrecognized value -> keep default behavior
 	}
 	return parsed
 }
