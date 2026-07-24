@@ -3,10 +3,10 @@
 
 .PHONY: help run run-counter run-flags test test-unit test-integration test-verbose loadtest buckets build reset tidy
 
-# Seed the 10 demo users on startup (true by default). Set to false to boot with
-# an empty counters table that stays empty across restarts, e.g.:
-#   make run-counter SEED_DEMO_USERS=false
-SEED_DEMO_USERS ?= true
+# Seed the 10 demo users on startup (false by default, so init boots with an
+# empty counters table). Set to true for the live talk, e.g.:
+#   make run-counter SEED_DEMO_USERS=true
+SEED_DEMO_USERS ?= false
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | \
@@ -14,7 +14,7 @@ help: ## Show this help
 
 run: run-counter ## Alias for run-counter (the public app)
 
-run-counter: ## Start the PUBLIC counter app (http://localhost:8080). SEED_DEMO_USERS=false boots empty.
+run-counter: ## Start the PUBLIC counter app (http://localhost:8080). SEED_DEMO_USERS=true seeds demo users.
 	SEED_DEMO_USERS=$(SEED_DEMO_USERS) go run ./cmd/counter-server
 
 run-flags: ## Start the ADMIN feature-flag dashboard (http://localhost:8090). Run in a second terminal.
@@ -48,7 +48,7 @@ reset: ## Delete the local database (fresh start for a demo)
 
 reset-users: ## Clear all users/counters + evaluation events in place (keeps flag config)
 	sqlite3 data/counters.db "PRAGMA busy_timeout=5000; DELETE FROM counters; DELETE FROM flag_evaluations;"
-	@echo "all users cleared. Restart servers with SEED_DEMO_USERS=false to stay empty."
+	@echo "all users cleared. Restart servers with SEED_DEMO_USERS=true to bring demo users back."
 
 tidy: ## Tidy go.mod / go.sum
 	go mod tidy
